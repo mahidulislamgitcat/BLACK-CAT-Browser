@@ -16,6 +16,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Toast
 
@@ -23,7 +24,7 @@ class MainActivity : Activity() {
     private val pages = mutableListOf<WebView>()
     private var current = 0
     private lateinit var address: EditText
-    private lateinit var host: LinearLayout
+    private lateinit var host: FrameLayout
     private lateinit var tabsLabel: Button
     private val prefs by lazy { getSharedPreferences("blackcat", Context.MODE_PRIVATE) }
     private val home = "https://www.google.com/"
@@ -86,8 +87,7 @@ class MainActivity : Activity() {
         actions.addView(button("⌂") { navigate(home) }, LinearLayout.LayoutParams(54, 42))
         actions.addView(button("⋮") { showMenu() }, LinearLayout.LayoutParams(54, 42))
         root.addView(actions)
-        host = LinearLayout(this).apply {
-            orientation = LinearLayout.FRAME_LAYOUT
+        host = FrameLayout(this).apply {
             setBackgroundColor(0xFF101116.toInt())
         }
         root.addView(host, LinearLayout.LayoutParams(
@@ -109,6 +109,9 @@ class MainActivity : Activity() {
                     address.setText(url)
                     tabsLabel.text = "Tab ${current + 1} / ${pages.size}"
                     prefs.edit().putString("last_url", url).apply()
+                    val history = prefs.getStringSet("history", emptySet())?.toMutableSet() ?: mutableSetOf()
+                    history.add(url)
+                    prefs.edit().putStringSet("history", history.takeLast(100).toSet()).apply()
                 }
             }
         }
@@ -207,7 +210,7 @@ class MainActivity : Activity() {
 
     private fun clearData() {
         prefs.edit().remove("history").remove("bookmarks").remove("last_url").apply()
-        WebView(this).clearCache(true)
+        pages.forEach { it.clearCache(true) }
         CookieManager.getInstance().removeAllCookies(null)
         CookieManager.getInstance().flush()
         Toast.makeText(this, "Browsing data cleared", Toast.LENGTH_SHORT).show()
