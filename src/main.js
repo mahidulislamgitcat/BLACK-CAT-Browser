@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, BrowserView, ipcMain, session, shell } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, session, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { safeUrl } = require('./url');
@@ -61,7 +61,6 @@ function layout() {
   if (!win || win.isDestroyed()) return;
   const tab = activeTab();
   const [width, height] = win.getContentSize();
-  for (const item of tabs) item.view.setBounds({ x: 0, y: chromeHeight, width, height: Math.max(0, height - chromeHeight) });
   if (tab) tab.view.setBounds({ x: 0, y: chromeHeight, width, height: Math.max(0, height - chromeHeight) });
 }
 function attachEvents(tab) {
@@ -98,18 +97,19 @@ function attachEvents(tab) {
   });
 }
 function createTab(url = HOME_URL, activate = true) {
-  const view = new BrowserView({ webPreferences: {
+  const view = new WebContentsView({ webPreferences: {
     partition: PARTITION, contextIsolation: true, nodeIntegration: false,
     sandbox: true, javascript: true
   }});
+  view.setBackgroundColor('#101116');
   const tab = { id: nextId++, view, title: 'New tab', url: 'about:blank', loading: false, canGoBack: false, canGoForward: false };
   tabs.push(tab);
   attachEvents(tab);
   if (activate) {
     const previous = activeTab();
-    if (previous && win) win.removeBrowserView(previous.view);
+    if (previous && win) win.contentView.removeChildView(previous.view);
     activeId = tab.id;
-    if (win) win.addBrowserView(view);
+    if (win) win.contentView.addChildView(view);
     layout();
   }
   view.webContents.loadURL(safeUrl(url)).catch(() => {});
@@ -120,9 +120,9 @@ function activateTab(id) {
   const target = tabs.find((tab) => tab.id === Number(id));
   if (!target) return false;
   const previous = activeTab();
-  if (previous && win) win.removeBrowserView(previous.view);
+  if (previous && win) win.contentView.removeChildView(previous.view);
   activeId = target.id;
-  if (win) win.addBrowserView(target.view);
+  if (win) win.contentView.addChildView(target.view);
   layout(); sendState(); return true;
 }
 function closeTab(id) {
@@ -131,8 +131,8 @@ function closeTab(id) {
   const [tab] = tabs.splice(index, 1);
   closedTabs.push({ url: tab.url, title: tab.title });
   if (closedTabs.length > 10) closedTabs.shift();
-  if (win) win.removeBrowserView(tab.view);
-  if (!tab.view.webContents.isDestroyed()) tab.view.webContents.destroy();
+  if (win) win.contentView.removeChildView(tab.view);
+  if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close();
   if (activeId === tab.id) {
     activeId = null;
     if (tabs.length) activateTab(tabs[Math.max(0, index - 1)].id);
@@ -151,7 +151,14 @@ function createWindow() {
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.on('resize', layout);
-  win.on('closed', () => { win = null; });
+  win.on('closed', () => {
+    win = null;
+    for (const tab of tabs) {
+      if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close();
+    }
+    tabs = [];
+    activeId = null;
+  });
   createTab(HOME_URL);
 }
 
