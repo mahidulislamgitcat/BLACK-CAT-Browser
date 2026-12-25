@@ -1,6 +1,6 @@
 {
   "name": "black-cat-browser",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "A desktop web browser built with Electron and Chromium.",
   "main": "src/main.js",
   "author": "Mahidul Islam",
