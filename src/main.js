@@ -1,7 +1,9 @@
 'use strict';
 
 const { app, BrowserWindow, BrowserView, ipcMain, session, shell } = require('electron');
+const fs = require('node:fs');
 const path = require('node:path');
+const { safeUrl } = require('./url');
 
 const HOME_URL = 'https://www.google.com/';
 const PARTITION = 'persist:black-cat';
@@ -9,21 +11,42 @@ let win;
 let tabs = [];
 let activeId = null;
 let nextId = 1;
-let chromeHeight = 142;
+let chromeHeight = 130;
+let storeFilePath = null;
 const closedTabs = [];
 const history = [];
 const bookmarks = [];
 const downloads = [];
 
 function activeTab() { return tabs.find((tab) => tab.id === activeId) || null; }
-function safeUrl(input) {
-  const value = String(input || '').trim();
-  if (!value) return HOME_URL;
-  if (/^(javascript|file|data):/i.test(value)) return HOME_URL;
-  if (/^(https?|about):/i.test(value)) return value;
-  if (/^(localhost|127\.0\.0\.1)(:\d+)?([/].*)?$/i.test(value)) return 'http://' + value;
-  if (/^[\w-]+(\.[\w-]+)+(\:\d+)?([/?#].*)?$/i.test(value)) return 'https://' + value;
-  return 'https://www.google.com/search?q=' + encodeURIComponent(value);
+function loadPersistedData() {
+  storeFilePath = path.join(app.getPath('userData'), 'browser-data.json');
+  try {
+    const saved = JSON.parse(fs.readFileSync(storeFilePath, 'utf8'));
+    if (Array.isArray(saved.history)) history.push(...saved.history.slice(-1000));
+    if (Array.isArray(saved.bookmarks)) bookmarks.push(...saved.bookmarks.slice(0, 1000));
+    if (Array.isArray(saved.downloads)) {
+      downloads.push(...saved.downloads.slice(-100).map((item) => ({
+        ...item,
+        state: item.state === 'progressing' || item.state === 'paused' ? 'interrupted' : item.state
+      })));
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.error('Could not load browser data:', error);
+  }
+}
+function persistData() {
+  if (!storeFilePath) return;
+  try {
+    fs.mkdirSync(path.dirname(storeFilePath), { recursive: true });
+    fs.writeFileSync(storeFilePath, JSON.stringify({
+      history: history.slice(-1000),
+      bookmarks: bookmarks.slice(0, 1000),
+      downloads: downloads.slice(-100)
+    }), { encoding: 'utf8', mode: 0o600 });
+  } catch (error) {
+    console.error('Could not save browser data:', error);
+  }
 }
 function publicState() {
   return {
@@ -58,6 +81,7 @@ function attachEvents(tab) {
     if (/^https?:/.test(url)) {
       history.push({ title: wc.getTitle() || url, url, visitedAt: Date.now() });
       if (history.length > 1000) history.shift();
+      persistData();
     }
     changed();
   });
@@ -66,7 +90,7 @@ function attachEvents(tab) {
   wc.on('did-stop-loading', () => { tab.loading = false; changed(); });
   wc.on('page-favicon-updated', changed);
   wc.setWindowOpenHandler(({ url }) => {
-    createTab(url, false);
+    createTab(url, true);
     return { action: 'deny' };
   });
   wc.on('will-navigate', (event, url) => {
@@ -145,10 +169,11 @@ handle('browser:bookmark-toggle', () => {
   const t = activeTab(); if (!t || !/^https?:/.test(t.url)) return publicState();
   const i = bookmarks.findIndex((b) => b.url === t.url);
   if (i >= 0) bookmarks.splice(i, 1); else bookmarks.push({ title: t.title, url: t.url });
+  persistData();
   sendState(); return publicState();
 });
 handle('browser:set-chrome-height', (height) => { chromeHeight = Math.max(90, Math.min(260, Number(height) || 142)); layout(); });
-handle('browser:clear-history', () => { history.length = 0; sendState(); return true; });
+handle('browser:clear-history', () => { history.length = 0; persistData(); sendState(); return true; });
 handle('browser:restore-closed', () => { const last = closedTabs.pop(); if (last) createTab(last.url); return Boolean(last); });
 handle('browser:find', (text) => { const t = activeTab(); if (t) t.view.webContents.findInPage(String(text || '')); });
 handle('browser:find-next', (text) => { const t = activeTab(); if (t) t.view.webContents.findInPage(String(text || ''), { findNext: true }); });
@@ -158,17 +183,18 @@ handle('browser:open-download', async (id, reveal) => {
   const item = downloads.find((d) => d.id === id); if (!item) return false;
   if (reveal) shell.showItemInFolder(item.path); else await shell.openPath(item.path); return true;
 });
-handle('browser:remove-download', (id) => { const i = downloads.findIndex((d) => d.id === id); if (i >= 0) downloads.splice(i, 1); sendState(); });
-handle('browser:clear-site-data', async () => { await session.fromPartition(PARTITION).clearStorageData(); return true; });
+handle('browser:remove-download', (id) => { const i = downloads.findIndex((d) => d.id === id); if (i >= 0) downloads.splice(i, 1); persistData(); sendState(); });
+handle('browser:clear-site-data', async () => { const ses = session.fromPartition(PARTITION); await ses.clearStorageData(); await ses.clearCache(); return true; });
 handle('browser:open-devtools', () => { const t = activeTab(); if (t) t.view.webContents.openDevTools({ mode: 'detach' }); });
 
 app.whenReady().then(() => {
+  loadPersistedData();
   const ses = session.fromPartition(PARTITION);
   ses.on('will-download', (_event, item) => {
     const record = { id: String(Date.now()) + Math.random().toString(16).slice(2), filename: item.getFilename(), path: item.getSavePath(), state: 'progressing', received: 0, total: item.getTotalBytes() };
-    downloads.push(record); sendState();
-    item.on('updated', () => { record.received = item.getReceivedBytes(); record.total = item.getTotalBytes(); record.state = item.isPaused() ? 'paused' : 'progressing'; sendState(); });
-    item.once('done', (_e, state) => { record.state = state; record.path = item.getSavePath(); sendState(); });
+    downloads.push(record); persistData(); sendState();
+    item.on('updated', () => { record.received = item.getReceivedBytes(); record.total = item.getTotalBytes(); record.state = item.isPaused() ? 'paused' : 'progressing'; persistData(); sendState(); });
+    item.once('done', (_e, state) => { record.state = state; record.path = item.getSavePath(); persistData(); sendState(); });
   });
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
