@@ -1,0 +1,27 @@
+{
+  "name": "black-cat-browser",
+  "version": "1.0.0",
+  "description": "A desktop web browser built with Electron and Chromium.",
+  "main": "src/main.js",
+  "author": "Mahidul Islam",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron .",
+    "dist": "electron-builder"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "app.blackcat.browser",
+    "productName": "Black Cat",
+    "directories": { "output": "release" },
+    "files": ["src/**/*", "package.json"],
+    "mac": { "target": ["dmg", "zip"] },
+    "win": { "target": ["nsis", "zip"] },
+    "linux": { "target": ["AppImage", "deb"] }
+  }
+}
