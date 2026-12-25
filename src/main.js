@@ -1,0 +1,176 @@
+'use strict';
+
+const { app, BrowserWindow, BrowserView, ipcMain, session, shell } = require('electron');
+const path = require('node:path');
+
+const HOME_URL = 'https://www.google.com/';
+const PARTITION = 'persist:black-cat';
+let win;
+let tabs = [];
+let activeId = null;
+let nextId = 1;
+let chromeHeight = 142;
+const closedTabs = [];
+const history = [];
+const bookmarks = [];
+const downloads = [];
+
+function activeTab() { return tabs.find((tab) => tab.id === activeId) || null; }
+function safeUrl(input) {
+  const value = String(input || '').trim();
+  if (!value) return HOME_URL;
+  if (/^(javascript|file|data):/i.test(value)) return HOME_URL;
+  if (/^(https?|about):/i.test(value)) return value;
+  if (/^(localhost|127\.0\.0\.1)(:\d+)?([/].*)?$/i.test(value)) return 'http://' + value;
+  if (/^[\w-]+(\.[\w-]+)+(\:\d+)?([/?#].*)?$/i.test(value)) return 'https://' + value;
+  return 'https://www.google.com/search?q=' + encodeURIComponent(value);
+}
+function publicState() {
+  return {
+    tabs: tabs.map(({ id, title, url, loading, canGoBack, canGoForward, isBookmarked }) =>
+      ({ id, title, url, loading, canGoBack, canGoForward, isBookmarked })),
+    activeId, history: history.slice(-200).reverse(), bookmarks: [...bookmarks],
+    downloads: [...downloads].reverse()
+  };
+}
+function sendState() { if (win && !win.isDestroyed()) win.webContents.send('browser:state', publicState()); }
+function layout() {
+  if (!win || win.isDestroyed()) return;
+  const tab = activeTab();
+  const [width, height] = win.getContentSize();
+  for (const item of tabs) item.view.setBounds({ x: 0, y: chromeHeight, width, height: Math.max(0, height - chromeHeight) });
+  if (tab) tab.view.setBounds({ x: 0, y: chromeHeight, width, height: Math.max(0, height - chromeHeight) });
+}
+function attachEvents(tab) {
+  const wc = tab.view.webContents;
+  const changed = () => {
+    tab.title = wc.getTitle() || 'New tab';
+    tab.url = wc.getURL() || 'about:blank';
+    tab.loading = wc.isLoading();
+    tab.canGoBack = wc.navigationHistory.canGoBack();
+    tab.canGoForward = wc.navigationHistory.canGoForward();
+    tab.isBookmarked = bookmarks.some((b) => b.url === tab.url);
+    sendState();
+  };
+  wc.on('page-title-updated', changed);
+  wc.on('did-navigate', (_event, url) => {
+    tab.url = url;
+    if (/^https?:/.test(url)) {
+      history.push({ title: wc.getTitle() || url, url, visitedAt: Date.now() });
+      if (history.length > 1000) history.shift();
+    }
+    changed();
+  });
+  wc.on('did-navigate-in-page', changed);
+  wc.on('did-start-loading', () => { tab.loading = true; sendState(); });
+  wc.on('did-stop-loading', () => { tab.loading = false; changed(); });
+  wc.on('page-favicon-updated', changed);
+  wc.setWindowOpenHandler(({ url }) => {
+    createTab(url, false);
+    return { action: 'deny' };
+  });
+  wc.on('will-navigate', (event, url) => {
+    if (/^(javascript|file|data):/i.test(url)) event.preventDefault();
+  });
+}
+function createTab(url = HOME_URL, activate = true) {
+  const view = new BrowserView({ webPreferences: {
+    partition: PARTITION, contextIsolation: true, nodeIntegration: false,
+    sandbox: true, javascript: true
+  }});
+  const tab = { id: nextId++, view, title: 'New tab', url: 'about:blank', loading: false, canGoBack: false, canGoForward: false };
+  tabs.push(tab);
+  attachEvents(tab);
+  if (activate) {
+    const previous = activeTab();
+    if (previous && win) win.removeBrowserView(previous.view);
+    activeId = tab.id;
+    if (win) win.addBrowserView(view);
+    layout();
+  }
+  view.webContents.loadURL(safeUrl(url)).catch(() => {});
+  sendState();
+  return tab;
+}
+function activateTab(id) {
+  const target = tabs.find((tab) => tab.id === Number(id));
+  if (!target) return false;
+  const previous = activeTab();
+  if (previous && win) win.removeBrowserView(previous.view);
+  activeId = target.id;
+  if (win) win.addBrowserView(target.view);
+  layout(); sendState(); return true;
+}
+function closeTab(id) {
+  const index = tabs.findIndex((tab) => tab.id === Number(id));
+  if (index < 0) return false;
+  const [tab] = tabs.splice(index, 1);
+  closedTabs.push({ url: tab.url, title: tab.title });
+  if (closedTabs.length > 10) closedTabs.shift();
+  if (win) win.removeBrowserView(tab.view);
+  if (!tab.view.webContents.isDestroyed()) tab.view.webContents.destroy();
+  if (activeId === tab.id) {
+    activeId = null;
+    if (tabs.length) activateTab(tabs[Math.max(0, index - 1)].id);
+    else createTab(HOME_URL);
+  }
+  sendState(); return true;
+}
+function handle(channel, fn) { ipcMain.handle(channel, async (_event, ...args) => fn(...args)); }
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1440, height: 920, minWidth: 640, minHeight: 480,
+    backgroundColor: '#101116',
+    title: 'Black Cat',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+  });
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.on('resize', layout);
+  win.on('closed', () => { win = null; });
+  createTab(HOME_URL);
+}
+
+handle('browser:get-state', () => publicState());
+handle('browser:new-tab', (options = {}) => { const t = createTab(options.url || HOME_URL); return t.id; });
+handle('browser:switch-tab', activateTab);
+handle('browser:close-tab', closeTab);
+handle('browser:navigate', (input) => { const t = activeTab(); if (!t) return false; t.view.webContents.loadURL(safeUrl(input)).catch(() => {}); return true; });
+handle('browser:back', () => { const t = activeTab(); if (t && t.view.webContents.navigationHistory.canGoBack()) t.view.webContents.navigationHistory.goBack(); });
+handle('browser:forward', () => { const t = activeTab(); if (t && t.view.webContents.navigationHistory.canGoForward()) t.view.webContents.navigationHistory.goForward(); });
+handle('browser:reload', () => { const t = activeTab(); if (t) t.view.webContents.reload(); });
+handle('browser:stop', () => { const t = activeTab(); if (t) t.view.webContents.stop(); });
+handle('browser:home', () => { const t = activeTab(); if (t) t.view.webContents.loadURL(HOME_URL).catch(() => {}); });
+handle('browser:bookmark-toggle', () => {
+  const t = activeTab(); if (!t || !/^https?:/.test(t.url)) return publicState();
+  const i = bookmarks.findIndex((b) => b.url === t.url);
+  if (i >= 0) bookmarks.splice(i, 1); else bookmarks.push({ title: t.title, url: t.url });
+  sendState(); return publicState();
+});
+handle('browser:set-chrome-height', (height) => { chromeHeight = Math.max(90, Math.min(260, Number(height) || 142)); layout(); });
+handle('browser:clear-history', () => { history.length = 0; sendState(); return true; });
+handle('browser:restore-closed', () => { const last = closedTabs.pop(); if (last) createTab(last.url); return Boolean(last); });
+handle('browser:find', (text) => { const t = activeTab(); if (t) t.view.webContents.findInPage(String(text || '')); });
+handle('browser:find-next', (text) => { const t = activeTab(); if (t) t.view.webContents.findInPage(String(text || ''), { findNext: true }); });
+handle('browser:find-previous', (text) => { const t = activeTab(); if (t) t.view.webContents.findInPage(String(text || ''), { forward: false, findNext: true }); });
+handle('browser:stop-find', () => { const t = activeTab(); if (t) t.view.webContents.stopFindInPage('clearSelection'); });
+handle('browser:open-download', async (id, reveal) => {
+  const item = downloads.find((d) => d.id === id); if (!item) return false;
+  if (reveal) shell.showItemInFolder(item.path); else await shell.openPath(item.path); return true;
+});
+handle('browser:remove-download', (id) => { const i = downloads.findIndex((d) => d.id === id); if (i >= 0) downloads.splice(i, 1); sendState(); });
+handle('browser:clear-site-data', async () => { await session.fromPartition(PARTITION).clearStorageData(); return true; });
+handle('browser:open-devtools', () => { const t = activeTab(); if (t) t.view.webContents.openDevTools({ mode: 'detach' }); });
+
+app.whenReady().then(() => {
+  const ses = session.fromPartition(PARTITION);
+  ses.on('will-download', (_event, item) => {
+    const record = { id: String(Date.now()) + Math.random().toString(16).slice(2), filename: item.getFilename(), path: item.getSavePath(), state: 'progressing', received: 0, total: item.getTotalBytes() };
+    downloads.push(record); sendState();
+    item.on('updated', () => { record.received = item.getReceivedBytes(); record.total = item.getTotalBytes(); record.state = item.isPaused() ? 'paused' : 'progressing'; sendState(); });
+    item.once('done', (_e, state) => { record.state = state; record.path = item.getSavePath(); sendState(); });
+  });
+  createWindow();
+  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+});
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
