@@ -1,26 +1,30 @@
 # Project status
 
-## Issues found and fixes pushed
+## Issues found and fixed
 
-- Popup links now open in the newly created active tab rather than a hidden tab.
-- Ctrl+Shift+T now restores the last closed tab instead of being intercepted by the Ctrl+T shortcut.
-- Bookmarks, browsing history, and download records are persisted in the application's user-data folder.
-- Interrupted downloads are labelled as interrupted after the application restarts.
-- Clear browsing data now clears both site storage and the browser cache.
-- Browser content now starts directly below the 130 px browser toolbar without a blank strip.
-- Added a visible Bookmarks menu entry and Ctrl+Shift+O shortcut.
-- Extracted address normalization into a small testable module and added URL handling tests.
+- Popup links now open in the newly created active tab.
+- Ctrl+Shift+T restores the last closed tab instead of triggering Ctrl+T.
+- Bookmarks, browsing history, and download records persist in the app's user-data folder.
+- Downloads still in progress when the browser closes are labelled as interrupted on the next launch.
+- Clear browsing data clears browser history, site storage, and cache.
+- Browser content starts directly below the 130 px browser toolbar.
+- Added a Bookmarks menu entry and Ctrl+Shift+O shortcut.
+- Fixed address parsing for domains, localhost, IP loopback, and search terms; blocked executable/local-file URL schemes.
+- Migrated deprecated BrowserView usage to WebContentsView and close tab contents when they are no longer needed.
 
-## Validation
+## Automated validation
 
-GitHub Actions previously passed the JavaScript syntax-check workflow. The new update adds unit tests for address handling; the new CI run must complete before its result can be confirmed.
+- GitHub Actions: passed on the WebContentsView migration commit.
+- npm install: passed.
+- npm test: passed (JavaScript syntax checks and six URL normalization tests).
 
-Run locally:
+## Still requires desktop validation
+
+A full interactive desktop launch, real website navigation, download testing, and installer packaging have not been exercised in this CI environment. Please run:
 
 ```bash
 npm install
 npm test
 npm start
+npm run dist
 ```
-
-A full desktop runtime and installer build still require testing on the target operating systems.
