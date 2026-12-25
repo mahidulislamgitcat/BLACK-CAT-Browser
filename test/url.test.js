@@ -1,0 +1,34 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { safeUrl, HOME_URL } = require('../src/url');
+
+test('empty address opens the home page', () => {
+  assert.equal(safeUrl('   '), HOME_URL);
+});
+
+test('keeps valid HTTP and HTTPS URLs', () => {
+  assert.equal(safeUrl('https://example.com/a?q=1'), 'https://example.com/a?q=1');
+  assert.equal(safeUrl('http://example.com'), 'http://example.com');
+});
+
+test('adds HTTPS to a bare domain', () => {
+  assert.equal(safeUrl('example.com'), 'https://example.com');
+  assert.equal(safeUrl('example.com:8080/path'), 'https://example.com:8080/path');
+});
+
+test('uses HTTP for local development hosts', () => {
+  assert.equal(safeUrl('localhost:3000'), 'http://localhost:3000');
+  assert.equal(safeUrl('127.0.0.1:5173'), 'http://127.0.0.1:5173');
+});
+
+test('turns plain text into a web search', () => {
+  assert.equal(safeUrl('black cat browser'), 'https://www.google.com/search?q=black%20cat%20browser');
+});
+
+test('does not navigate to executable or local-file schemes', () => {
+  assert.equal(safeUrl('javascript:alert(1)'), HOME_URL);
+  assert.equal(safeUrl('file:///etc/passwd'), HOME_URL);
+  assert.equal(safeUrl('data:text/html,hello'), HOME_URL);
+});
