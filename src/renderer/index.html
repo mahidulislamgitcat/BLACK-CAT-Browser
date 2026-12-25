@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:;">
+  <title>Black Cat</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header id="chrome" class="chrome">
+    <div class="tab-strip">
+      <div class="brand" title="Black Cat"><span class="brand-mark">B</span><span class="brand-name">BLACK CAT</span></div>
+      <div id="tabs" class="tabs" role="tablist" aria-label="Browser tabs"></div>
+      <button id="new-tab" class="icon-button new-tab" title="New tab (Ctrl+T)" aria-label="New tab">＋</button>
+      <div class="window-actions"><span class="window-dot"></span><span class="window-dot"></span><span class="window-dot close-dot"></span></div>
+    </div>
+    <div class="toolbar">
+      <div class="nav-controls">
+        <button id="back" class="icon-button" title="Back (Alt+Left)" aria-label="Back">‹</button>
+        <button id="forward" class="icon-button" title="Forward (Alt+Right)" aria-label="Forward">›</button>
+        <button id="reload" class="icon-button" title="Reload (Ctrl+R)" aria-label="Reload">↻</button>
+        <button id="home" class="icon-button" title="Home" aria-label="Home">⌂</button>
+      </div>
+      <form id="address-form" class="address-form" autocomplete="off">
+        <span id="security-icon" class="security-icon" aria-hidden="true">◈</span>
+        <input id="address" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Search or enter website address" aria-label="Search or enter website address">
+        <button id="bookmark" class="address-action" type="button" title="Bookmark this page (Ctrl+D)" aria-label="Bookmark">☆</button>
+      </form>
+      <button id="downloads" class="icon-button toolbar-action" title="Downloads (Ctrl+J)" aria-label="Downloads">↓</button>
+      <button id="menu-button" class="icon-button toolbar-action" title="Browser menu" aria-label="Browser menu">⋮</button>
+    </div>
+    <div id="bookmarks-bar" class="bookmarks-bar" aria-label="Bookmarks bar">
+      <span class="bookmark-empty">Your saved pages will appear here</span>
+    </div>
+    <section id="panel" class="panel" hidden>
+      <div class="panel-heading">
+        <div><span id="panel-kicker" class="panel-kicker">LIBRARY</span><h2 id="panel-title">History</h2></div>
+        <div class="panel-heading-actions">
+          <button id="clear-panel" class="text-button" hidden>Clear</button>
+          <button id="close-panel" class="icon-button small" title="Close panel" aria-label="Close panel">×</button>
+        </div>
+      </div>
+      <div id="panel-content" class="panel-content"></div>
+    </section>
+    <section id="menu-panel" class="menu-panel" hidden>
+      <button data-action="new-tab">＋ <span>New tab</span><kbd>Ctrl+T</kbd></button>
+      <button data-action="private-tab">◐ <span>New private tab</span><kbd>Ctrl+Shift+N</kbd></button>
+      <button data-action="history">◷ <span>History</span><kbd>Ctrl+H</kbd></button>
+      <button data-action="downloads">↓ <span>Downloads</span><kbd>Ctrl+J</kbd></button>
+      <button data-action="restore">↶ <span>Reopen closed tab</span><kbd>Ctrl+Shift+T</kbd></button>
+      <div class="menu-divider"></div>
+      <button data-action="clear-data">⌫ <span>Clear browsing data</span></button>
+      <button data-action="devtools">⌘ <span>Developer tools</span></button>
+      <div class="menu-footer">BLACK CAT · Chromium · Developed by Mahidul Islam</div>
+    </section>
+    <section id="find-bar" class="find-bar" hidden>
+      <span class="find-label">Find</span>
+      <input id="find-input" type="text" placeholder="Find on page" aria-label="Find on page">
+      <button id="find-prev" class="icon-button small" title="Previous match">↑</button>
+      <button id="find-next" class="icon-button small" title="Next match">↓</button>
+      <button id="find-close" class="icon-button small" title="Close find">×</button>
+    </section>
+  </header>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="renderer.js"></script>
+</body>
+</html>
