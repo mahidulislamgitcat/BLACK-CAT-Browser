@@ -1,6 +1,6 @@
 {
   "name": "black-cat-browser",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "A desktop web browser built with Electron and Chromium.",
   "main": "src/main.js",
   "author": "Mahidul Islam",
@@ -10,8 +10,8 @@
     "start": "electron .",
     "dev": "electron .",
     "dist": "electron-builder",
-    "check": "node --check src/main.js && node --check src/preload.js && node --check src/renderer/renderer.js",
-    "test": "npm run check"
+    "check": "node --check src/main.js && node --check src/preload.js && node --check src/url.js && node --check src/renderer/renderer.js && node --check test/url.test.js",
+    "test": "npm run check && node --test"
   },
   "devDependencies": {
     "electron": "45.8.2",
