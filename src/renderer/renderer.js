@@ -83,8 +83,8 @@ $('bookmarks-bar').addEventListener('click', (e) => {
 $('menu-panel').addEventListener('click', (e) => {
   const button = e.target.closest('[data-action]'); if (!button) return;
   const action = button.dataset.action; $('menu-panel').hidden = true;
-  if (action === 'new-tab' || action === 'private-tab') api.newTab({});
-  else if (action === 'history' || action === 'downloads') panel(action);
+  if (action === 'new-tab') api.newTab({});
+  else if (action === 'history' || action === 'downloads' || action === 'bookmarks') panel(action);
   else if (action === 'restore') api.restoreClosed().then((ok) => { if (!ok) toast('No recently closed tab'); });
   else if (action === 'clear-data') panel('clear-data');
   else if (action === 'devtools') api.openDevTools();
@@ -103,12 +103,14 @@ $('find-close').addEventListener('click', closeFind);
 
 document.addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey;
-  if (mod && e.key.toLowerCase() === 'l') { e.preventDefault(); $('address').focus(); $('address').select(); }
+  if (mod && e.shiftKey && e.key.toLowerCase() === 't') { e.preventDefault(); api.restoreClosed().then((ok) => { if (!ok) toast('No recently closed tab'); }); }
+  else if (mod && e.key.toLowerCase() === 'l') { e.preventDefault(); $('address').focus(); $('address').select(); }
   else if (mod && e.key.toLowerCase() === 't') { e.preventDefault(); api.newTab({}); }
   else if (mod && e.key.toLowerCase() === 'w') { e.preventDefault(); if (active()) api.closeTab(state.activeId); }
   else if (mod && e.key.toLowerCase() === 'r') { e.preventDefault(); api.reload(); }
   else if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); api.toggleBookmark(); }
   else if (mod && e.key.toLowerCase() === 'h') { e.preventDefault(); panel('history'); }
+  else if (mod && e.shiftKey && e.key.toLowerCase() === 'o') { e.preventDefault(); panel('bookmarks'); }
   else if (mod && e.key.toLowerCase() === 'j') { e.preventDefault(); panel('downloads'); }
   else if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); $('find-bar').hidden = false; $('find-input').focus(); $('find-input').select(); }
   else if (e.key === 'Escape' && !$('find-bar').hidden) closeFind();
