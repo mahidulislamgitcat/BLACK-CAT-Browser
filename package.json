@@ -1,6 +1,6 @@
 {
   "name": "black-cat-browser",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "A desktop web browser built with Electron and Chromium.",
   "main": "src/main.js",
   "author": "Mahidul Islam",
@@ -9,7 +9,9 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron .",
-    "dist": "electron-builder"
+    "dist": "electron-builder",
+    "check": "node --check src/main.js && node --check src/preload.js && node --check src/renderer/renderer.js",
+    "test": "npm run check"
   },
   "devDependencies": {
     "electron": "45.8.2",
@@ -18,10 +20,30 @@
   "build": {
     "appId": "app.blackcat.browser",
     "productName": "Black Cat",
-    "directories": { "output": "release" },
-    "files": ["src/**/*", "package.json"],
-    "mac": { "target": ["dmg", "zip"] },
-    "win": { "target": ["nsis", "zip"] },
-    "linux": { "target": ["AppImage", "deb"] }
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ]
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "zip"
+      ]
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ]
+    }
   }
 }
