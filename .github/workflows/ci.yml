@@ -1,9 +1,10 @@
-name: Black Cat Browser CI
+name: Black Cat Browser CI and Build
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 jobs:
   validate:
     runs-on: ubuntu-latest
@@ -14,3 +15,29 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npm test
+  build:
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: black-cat-linux
+          - os: windows-latest
+            artifact: black-cat-windows
+          - os: macos-latest
+            artifact: black-cat-macos
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: release/*
+          if-no-files-found: error
+          retention-days: 14
