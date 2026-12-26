@@ -57,7 +57,7 @@ The existing Electron desktop application and cross-platform packaging workflow 
 
 ## Current Android toolchain
 
-GeckoView 152.0.20260621191700 is pinned to the API-36-compatible dependency set and requires minSdk 26 (Android 8.0). The app targets API 36 and applies system-bar insets for Android 15/16 edge-to-edge enforcement. The project uses Android Gradle Plugin 8.9.1, Kotlin Gradle Plugin 2.0.21 and Gradle 8.11.1. The Android CI run is required to verify this toolchain and application source together.
+GeckoView 152.0.20260621191700 is pinned to the API-36-compatible dependency set and requires minSdk 26 (Android 8.0). The app targets API 36 and applies system-bar insets for Android 15/16 edge-to-edge enforcement. The project uses Android Gradle Plugin 8.9.1, Kotlin Gradle Plugin 2.3.21 and Gradle 8.11.1. The Android CI run is required to verify this toolchain and application source together.
 
 ## Desktop build policy
 

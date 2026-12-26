@@ -7,7 +7,7 @@ The workflow `.github/workflows/android-release.yml` runs when a tag matching `v
 - Release APK: `android/app/build/outputs/apk/release/app-release.apk`
 - Android App Bundle: `android/app/build/outputs/bundle/release/app-release.aab`
 
-The app requires Android 8.0 (API 26) or newer and targets Android 16 (API 36), the current Google Play submission requirement for new apps and updates. The workflow uses AGP 8.9.1 with Kotlin Gradle Plugin 2.0.21 and Gradle 8.11.1, and uploads the outputs as a GitHub Actions artifact. It publishes a GitHub Release from a tag only when signing is configured.
+The app requires Android 8.0 (API 26) or newer and targets Android 16 (API 36), the current Google Play submission requirement for new apps and updates. The workflow uses AGP 8.9.1 with Kotlin Gradle Plugin 2.3.21 and Gradle 8.11.1, and uploads the outputs as a GitHub Actions artifact. It publishes a GitHub Release from a tag only when signing is configured.
 
 ## Configure release signing
 

@@ -37,4 +37,4 @@ The Android app uses minSdk 26 (Android 8.0) because GeckoView 152 requires API 
 
 - Release engineering: tag-triggered Android APK/AAB release builds. Release artifacts are signed only when the four Android signing secrets are configured in GitHub; otherwise builds are explicitly unsigned and are not published as Play Store-ready releases. See [Android release guide](docs/ANDROID_RELEASE.md).
 
-Android uses Kotlin Gradle Plugin 2.0.21 with JVM target 17.
+Android uses Kotlin Gradle Plugin 2.3.21 with JVM target 17.
