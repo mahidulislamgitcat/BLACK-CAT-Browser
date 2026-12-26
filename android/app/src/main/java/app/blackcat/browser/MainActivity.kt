@@ -798,9 +798,9 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        persistOpenTabs()
         tabs.forEach { it.session.stop(); it.session.destroy() }
         tabs.clear()
-        persistOpenTabs()
         downloadQueue.forEach { runCatching { it.body.close() } }
         downloadQueue.clear()
         awaitingSaveLocation?.let { runCatching { it.body.close() } }
