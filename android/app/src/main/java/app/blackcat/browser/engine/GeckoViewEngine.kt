@@ -284,6 +284,17 @@ private class GeckoViewSession(
         )
     }
 
+    override fun handleBackPressed(callback: (Boolean) -> Unit) {
+        if (destroyed) {
+            callback(false)
+            return
+        }
+        session.processBackPressed().accept(
+            { handled -> callback(handled) },
+            { callback(false) }
+        )
+    }
+
     override fun destroy() {
         if (destroyed) return
         destroyed = true

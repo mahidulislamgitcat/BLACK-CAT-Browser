@@ -46,6 +46,9 @@ interface BrowserEngineSession {
     fun printPage(callback: (Boolean) -> Unit) {
         callback(false)
     }
+    fun handleBackPressed(callback: (Boolean) -> Unit) {
+        callback(false)
+    }
     fun destroy()
 }
 interface EngineCallbacks {

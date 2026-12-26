@@ -63,6 +63,38 @@ class BrowserDataStore(context: Context) {
         return result
     }
 
+    fun saveOpenTabs(tabs: List<OpenTabRecord>) {
+        val json = JSONArray()
+        tabs.filter { it.url.isNotBlank() }.take(MAX_OPEN_TABS).forEach { tab ->
+            json.put(
+                JSONObject()
+                    .put("url", tab.url)
+                    .put("title", tab.title)
+                    .put("isSelected", tab.isSelected)
+            )
+        }
+        prefs.edit().putString(KEY_OPEN_TABS, json.toString()).apply()
+    }
+
+    fun openTabs(): List<OpenTabRecord> {
+        val encoded = prefs.getString(KEY_OPEN_TABS, "[]") ?: "[]"
+        val json = runCatching { JSONArray(encoded) }.getOrNull() ?: return emptyList()
+        val result = mutableListOf<OpenTabRecord>()
+        for (index in 0 until json.length()) {
+            val item = json.optJSONObject(index) ?: continue
+            val url = item.optString("url")
+            if (url.isBlank()) continue
+            result.add(
+                OpenTabRecord(
+                    url = url,
+                    title = item.optString("title", "New tab"),
+                    isSelected = item.optBoolean("isSelected", false)
+                )
+            )
+        }
+        return result
+    }
+
     fun clearBrowserMetadata() {
         prefs.edit().remove(KEY_HISTORY).remove(KEY_BOOKMARKS).apply()
     }
@@ -73,6 +105,7 @@ class BrowserDataStore(context: Context) {
             .remove(KEY_HISTORY)
             .remove(KEY_BOOKMARKS)
             .remove(KEY_DOWNLOADS)
+            .remove(KEY_OPEN_TABS)
             .apply()
     }
     private fun readList(key: String): List<String> =
@@ -82,7 +115,9 @@ class BrowserDataStore(context: Context) {
         private const val KEY_HISTORY = "history"
         private const val KEY_BOOKMARKS = "bookmarks"
         private const val KEY_DOWNLOADS = "downloads_v1"
+        private const val KEY_OPEN_TABS = "open_tabs_v1"
         private const val MAX_HISTORY = 500
+        private const val MAX_OPEN_TABS = 20
         private const val MAX_DOWNLOADS = 200
     }
 }

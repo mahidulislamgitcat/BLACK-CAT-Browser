@@ -28,3 +28,5 @@ GitHub Actions validates the desktop project, builds desktop artifacts, and runs
 - Framework Three — Security and privacy: private tabs, GeckoView tracking protection, secure default-deny site permissions, notification permission prompts and website-data clearing. See [Framework Three](docs/ANDROID_FRAMEWORK_THREE.md).
 
 - Framework Four — Page tools: GeckoView find-in-page, webpage PDF export and Android print dialog integration. PDF viewing remains delegated to GeckoView's built-in support. See [Framework Four](docs/ANDROID_FRAMEWORK_FOUR.md).
+
+- Framework Five — Recovery and accessibility: restore non-private tab URLs after restart, maintain selected tab, and add screen-reader descriptions to browser controls. See [Framework Five](docs/ANDROID_FRAMEWORK_FIVE.md).

@@ -19,6 +19,7 @@ import app.blackcat.browser.core.OmniboxResolver
 import app.blackcat.browser.core.OmniboxResult
 import app.blackcat.browser.data.BrowserDataStore
 import app.blackcat.browser.data.DownloadRecord
+import app.blackcat.browser.data.OpenTabRecord
 import app.blackcat.browser.engine.BrowserDownloadRequest
 import java.io.IOException
 import java.io.InputStream
@@ -70,7 +71,7 @@ class MainActivity : Activity() {
             defaultProviderId = settings.getString("search_provider", "google") ?: "google"
         )
         buildBrowserUi()
-        openTab(settings.getString("last_url", homeUrl) ?: homeUrl)
+        restoreOpenTabs()
     }
 
     private fun buildBrowserUi() {
@@ -95,14 +96,23 @@ class MainActivity : Activity() {
                 setOnClickListener { action() }
             }
 
-        backButton = actionButton("‹") { activeTab()?.session?.goBack() }
-        forwardButton = actionButton("›") { activeTab()?.session?.goForward() }
+        backButton = actionButton("‹") { activeTab()?.session?.goBack() }.apply {
+            contentDescription = "Go back"
+        }
+        forwardButton = actionButton("›") { activeTab()?.session?.goForward() }.apply {
+            contentDescription = "Go forward"
+        }
         navigation.addView(backButton, LinearLayout.LayoutParams(40, 48))
         navigation.addView(forwardButton, LinearLayout.LayoutParams(40, 48))
-        navigation.addView(actionButton("↻") { activeTab()?.session?.reload() },
-            LinearLayout.LayoutParams(40, 48))
+        navigation.addView(
+            actionButton("↻") { activeTab()?.session?.reload() }.apply {
+                contentDescription = "Reload page"
+            },
+            LinearLayout.LayoutParams(40, 48)
+        )
 
         addressBar = EditText(this).apply {
+            contentDescription = "Address and search bar"
             singleLine = true
             textSize = 14f
             hint = "Search or enter website"
@@ -120,8 +130,12 @@ class MainActivity : Activity() {
             }
         }
         navigation.addView(addressBar, LinearLayout.LayoutParams(0, 48, 1f))
-        navigation.addView(actionButton("＋") { openTab(homeUrl) },
-            LinearLayout.LayoutParams(42, 48))
+        navigation.addView(
+            actionButton("＋") { openTab(homeUrl) }.apply {
+                contentDescription = "Open new tab"
+            },
+            LinearLayout.LayoutParams(42, 48)
+        )
         root.addView(navigation)
 
         val controls = LinearLayout(this).apply {
@@ -129,14 +143,28 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(0xFF15161D.toInt())
         }
-        tabsButton = actionButton("Tabs") { showTabs() }
+        tabsButton = actionButton("Tabs") { showTabs() }.apply {
+            contentDescription = "Show open tabs"
+        }
         controls.addView(tabsButton, LinearLayout.LayoutParams(0, 44, 1f))
-        controls.addView(actionButton("★") { bookmarkCurrentPage() },
-            LinearLayout.LayoutParams(48, 44))
-        controls.addView(actionButton("⌂") { navigate(homeUrl) },
-            LinearLayout.LayoutParams(48, 44))
-        controls.addView(actionButton("⋮") { showBrowserMenu() },
-            LinearLayout.LayoutParams(48, 44))
+        controls.addView(
+            actionButton("★") { bookmarkCurrentPage() }.apply {
+                contentDescription = "Bookmark current page"
+            },
+            LinearLayout.LayoutParams(48, 44)
+        )
+        controls.addView(
+            actionButton("⌂") { navigate(homeUrl) }.apply {
+                contentDescription = "Go to home page"
+            },
+            LinearLayout.LayoutParams(48, 44)
+        )
+        controls.addView(
+            actionButton("⋮") { showBrowserMenu() }.apply {
+                contentDescription = "Browser menu"
+            },
+            LinearLayout.LayoutParams(48, 44)
+        )
         root.addView(controls)
 
         statusButton = actionButton("BLACK CAT • GeckoView") { showEngineSettings() }
@@ -159,7 +187,25 @@ class MainActivity : Activity() {
 
     private fun activeTab(): BrowserTab? = tabs.getOrNull(activeIndex)
 
-    private fun openTab(initialUrl: String = homeUrl, privateMode: Boolean = false) {
+    private fun restoreOpenTabs() {
+        val savedTabs = dataStore.openTabs()
+        if (savedTabs.isEmpty()) {
+            openTab(settings.getString("last_url", homeUrl) ?: homeUrl)
+            return
+        }
+        savedTabs.forEach { saved ->
+            openTab(saved.url, initialTitle = saved.title)
+        }
+        val selected = savedTabs.indexOfFirst { it.isSelected }
+        activeIndex = if (selected >= 0) selected else tabs.lastIndex
+        showActiveTab()
+    }
+
+    private fun openTab(
+        initialUrl: String = homeUrl,
+        privateMode: Boolean = false,
+        initialTitle: String = "New tab"
+    ) {
         val engine = engineRegistry.active()
         lateinit var tab: BrowserTab
         val session = engine.createSession(this, object : EngineCallbacks {
@@ -169,7 +215,10 @@ class MainActivity : Activity() {
                     if (activeTab()?.id == tab.id) addressBar.setText(url)
                     if (!tab.isPrivate) {
                         dataStore.addHistory(url)
-                        settings.edit().putString("last_url", url).apply()
+                        if (activeTab()?.id == tab.id) {
+                            settings.edit().putString("last_url", url).apply()
+                        }
+                        persistOpenTabs()
                     }
                 }
             }
@@ -195,6 +244,7 @@ class MainActivity : Activity() {
             override fun onTitleChanged(title: String) {
                 runOnUiThread {
                     tab.title = title
+                    if (!tab.isPrivate) persistOpenTabs()
                     if (activeTab()?.id == tab.id) {
                         tabsButton.text = "${if (tab.isPrivate) "Private • " else ""}Tab ${activeIndex + 1} / ${tabs.size} • ${title.take(24)}"
                     }
@@ -213,7 +263,8 @@ class MainActivity : Activity() {
             engineId = engine.id,
             session = session,
             url = initialUrl,
-            isPrivate = privateMode
+            isPrivate = privateMode,
+            title = initialTitle
         )
         tabs.add(tab)
         activeIndex = tabs.lastIndex
@@ -221,6 +272,7 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
         showActiveTab()
+        persistOpenTabs()
         session.loadUrl(initialUrl)
     }
 
@@ -239,6 +291,31 @@ class MainActivity : Activity() {
         statusButton.text = "BLACK CAT • $engineName"
         backButton.isEnabled = tab.session.canGoBack
         forwardButton.isEnabled = tab.session.canGoForward
+        persistOpenTabs()
+    }
+
+    private fun persistOpenTabs() {
+        if (!::dataStore.isInitialized || tabs.isEmpty()) {
+            if (::dataStore.isInitialized) dataStore.saveOpenTabs(emptyList())
+            return
+        }
+        val persistentTabs = tabs.filterNot { it.isPrivate }
+        if (persistentTabs.isEmpty()) {
+            dataStore.saveOpenTabs(emptyList())
+            return
+        }
+        val activePersistent = tabs.take(activeIndex + 1)
+            .lastOrNull { !it.isPrivate }
+            ?: persistentTabs.last()
+        dataStore.saveOpenTabs(
+            persistentTabs.map { tab ->
+                OpenTabRecord(
+                    url = tab.url,
+                    title = tab.title,
+                    isSelected = tab.id == activePersistent.id
+                )
+            }
+        )
     }
 
     private fun navigate(input: String) {
@@ -698,17 +775,32 @@ class MainActivity : Activity() {
     @Deprecated("Use system back navigation")
     override fun onBackPressed() {
         val tab = activeTab()
-        when {
-            tab == null -> super.onBackPressed()
-            tab.session.canGoBack -> tab.session.goBack()
-            tabs.size > 1 -> closeCurrentTab()
-            else -> super.onBackPressed()
+        if (tab == null) {
+            super.onBackPressed()
+            return
         }
+        tab.session.handleBackPressed { handled ->
+            runOnUiThread {
+                if (!handled) {
+                    when {
+                        tab.session.canGoBack -> tab.session.goBack()
+                        tabs.size > 1 -> closeCurrentTab()
+                        else -> super.onBackPressed()
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onStop() {
+        persistOpenTabs()
+        super.onStop()
     }
 
     override fun onDestroy() {
         tabs.forEach { it.session.stop(); it.session.destroy() }
         tabs.clear()
+        persistOpenTabs()
         downloadQueue.forEach { runCatching { it.body.close() } }
         downloadQueue.clear()
         awaitingSaveLocation?.let { runCatching { it.body.close() } }

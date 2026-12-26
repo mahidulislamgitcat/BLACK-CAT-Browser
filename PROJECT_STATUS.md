@@ -12,7 +12,7 @@ The existing Electron desktop application and cross-platform packaging workflow 
 | Framework Two | Download save flow, download history, tab titles and filename safety | Source implemented; awaiting Android CI and device validation |
 | Framework Three | Private tabs, tracking protection, permission defaults and browsing-data clearing | Source implemented; awaiting Android CI and device validation |
 | Framework Four | Find-in-page, webpage PDF export and Android print dialog | Source implemented; awaiting Android CI and device validation |
-| Framework Five | Crash recovery, session restore, performance and accessibility validation | Planned |
+| Framework Five | Non-private URL-level tab restoration, web-aware back handling and accessibility labels | Source implemented; awaiting Android CI and device validation |
 | Framework Six | Optional account, encrypted sync and conflict handling | Planned |
 | Release | Compatibility/security audits, signed build and update process | Planned |
 
@@ -23,6 +23,14 @@ The existing Electron desktop application and cross-platform packaging workflow 
 - Website notification permission is requested with a site-specific prompt; camera, microphone, geolocation and other Android runtime permissions are denied by default until an explicit OS permission flow is implemented.
 - Clear all browsing data closes active tabs before asking GeckoView to clear its runtime data. It removes browser history, bookmarks and download-list metadata but does not delete files that the user saved to device storage.
 - Per-site permission revocation UI and fine-grained runtime permission grants remain future work.
+
+## Framework Five boundaries
+
+- Up to 20 non-private tabs are stored as URL/title snapshots and restored when the app starts.
+- Private tabs and their URLs are excluded from the restore snapshot.
+- Full Gecko SessionState restoration (back/forward list, scroll position, form values and zoom) is not implemented.
+- Web content receives the first opportunity to handle Android back navigation before the browser navigates backward or closes a tab.
+- Navigation and toolbar controls have descriptive accessibility labels. A full TalkBack audit is still required.
 
 ## Framework Four boundaries
 
