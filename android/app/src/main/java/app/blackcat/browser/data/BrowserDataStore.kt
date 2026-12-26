@@ -10,15 +10,17 @@ class BrowserDataStore(context: Context) {
     private val prefs = context.getSharedPreferences("blackcat_browser_core", Context.MODE_PRIVATE)
 
     fun addHistory(url: String) {
+        if (!isSafeWebUrl(url)) return
         val items = history().filterNot { it == url }.toMutableList()
         items.add(0, url)
         prefs.edit().putString(KEY_HISTORY, items.take(MAX_HISTORY).joinToString("\n")).apply()
     }
     fun history(): List<String> = readList(KEY_HISTORY)
     fun addBookmark(url: String) {
+        if (!isSafeWebUrl(url)) return
         val items = bookmarks().toMutableList()
         if (url !in items) items.add(0, url)
-        prefs.edit().putString(KEY_BOOKMARKS, items.joinToString("\n")).apply()
+        prefs.edit().putString(KEY_BOOKMARKS, items.take(MAX_HISTORY).joinToString("\n")).apply()
     }
     fun bookmarks(): List<String> = readList(KEY_BOOKMARKS)
     fun removeBookmark(url: String) {
@@ -139,11 +141,12 @@ class BrowserDataStore(context: Context) {
                     .put("isSelected", tab.isSelected)
             )
         }
-        prefs.edit()
+        val saved = prefs.edit()
             .putString(KEY_HISTORY, importedHistory.joinToString("\n"))
             .putString(KEY_BOOKMARKS, importedBookmarks.joinToString("\n"))
             .putString(KEY_OPEN_TABS, tabsJson.toString())
-            .apply()
+            .commit()
+        check(saved) { "Could not persist the imported browser backup." }
 
         return ImportedBackupSummary(
             historyCount = importedHistory.size,
@@ -159,18 +162,24 @@ class BrowserDataStore(context: Context) {
             val uri = URI(value)
             (uri.scheme.equals("https", ignoreCase = true) ||
                 uri.scheme.equals("http", ignoreCase = true)) &&
-                !uri.host.isNullOrBlank() && uri.userInfo == null
+                !uri.host.isNullOrBlank() &&
+                uri.rawUserInfo == null &&
+                (uri.port == -1 || uri.port in 1..65535) &&
+                value.none { it.isISOControl() }
         }.getOrDefault(false)
     }
 
     fun saveOpenTabs(tabs: List<OpenTabRecord>) {
+        val safeTabs = tabs.filter { isSafeWebUrl(it.url) }.take(MAX_OPEN_TABS)
+        val selectedIndex = safeTabs.indexOfLast { it.isSelected }
+            .takeIf { it >= 0 } ?: safeTabs.lastIndex
         val json = JSONArray()
-        tabs.filter { it.url.isNotBlank() }.take(MAX_OPEN_TABS).forEach { tab ->
+        safeTabs.forEachIndexed { index, tab ->
             json.put(
                 JSONObject()
                     .put("url", tab.url)
-                    .put("title", tab.title)
-                    .put("isSelected", tab.isSelected)
+                    .put("title", tab.title.take(200))
+                    .put("isSelected", index == selectedIndex)
             )
         }
         prefs.edit().putString(KEY_OPEN_TABS, json.toString()).apply()
@@ -183,7 +192,7 @@ class BrowserDataStore(context: Context) {
         for (index in 0 until json.length()) {
             val item = json.optJSONObject(index) ?: continue
             val url = item.optString("url")
-            if (url.isBlank()) continue
+            if (!isSafeWebUrl(url) || result.size >= MAX_OPEN_TABS) continue
             result.add(
                 OpenTabRecord(
                     url = url,
@@ -209,7 +218,10 @@ class BrowserDataStore(context: Context) {
             .apply()
     }
     private fun readList(key: String): List<String> =
-        prefs.getString(key, "").orEmpty().split("\n").filter { it.isNotBlank() }
+        prefs.getString(key, "").orEmpty().split("\n")
+            .filter(::isSafeWebUrl)
+            .distinct()
+            .take(MAX_HISTORY)
 
     companion object {
         private const val KEY_HISTORY = "history"
