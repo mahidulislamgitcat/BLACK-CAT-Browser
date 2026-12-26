@@ -32,6 +32,8 @@ class MainActivity : Activity() {
     private lateinit var pageHost: FrameLayout
     private lateinit var tabsButton: Button
     private lateinit var statusButton: Button
+    private lateinit var backButton: Button
+    private lateinit var forwardButton: Button
     private lateinit var engineRegistry: BrowserEngineRegistry
     private lateinit var searchRegistry: SearchProviderRegistry
     private lateinit var dataStore: BrowserDataStore
@@ -79,10 +81,10 @@ class MainActivity : Activity() {
                 setOnClickListener { action() }
             }
 
-        navigation.addView(actionButton("‹") { activeTab()?.session?.goBack() },
-            LinearLayout.LayoutParams(40, 48))
-        navigation.addView(actionButton("›") { activeTab()?.session?.goForward() },
-            LinearLayout.LayoutParams(40, 48))
+        backButton = actionButton("‹") { activeTab()?.session?.goBack() }
+        forwardButton = actionButton("›") { activeTab()?.session?.goForward() }
+        navigation.addView(backButton, LinearLayout.LayoutParams(40, 48))
+        navigation.addView(forwardButton, LinearLayout.LayoutParams(40, 48))
         navigation.addView(actionButton("↻") { activeTab()?.session?.reload() },
             LinearLayout.LayoutParams(40, 48))
 
@@ -165,6 +167,15 @@ class MainActivity : Activity() {
                 }
             }
 
+            override fun onNavigationStateChanged(canGoBack: Boolean, canGoForward: Boolean) {
+                runOnUiThread {
+                    if (activeTab()?.id == tab.id) {
+                        backButton.isEnabled = canGoBack
+                        forwardButton.isEnabled = canGoForward
+                    }
+                }
+            }
+
             override fun onPageError(message: String) {
                 runOnUiThread { Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show() }
             }
@@ -191,6 +202,8 @@ class MainActivity : Activity() {
         val engineName = engineRegistry.available().firstOrNull { it.id == tab.engineId }?.displayName
             ?: tab.engineId
         statusButton.text = "BLACK CAT • $engineName"
+        backButton.isEnabled = tab.session.canGoBack
+        forwardButton.isEnabled = tab.session.canGoForward
     }
 
     private fun navigate(input: String) {
@@ -318,7 +331,13 @@ class MainActivity : Activity() {
 
     @Deprecated("Use system back navigation")
     override fun onBackPressed() {
-        activeTab()?.session?.goBack() ?: super.onBackPressed()
+        val tab = activeTab()
+        when {
+            tab == null -> super.onBackPressed()
+            tab.session.canGoBack -> tab.session.goBack()
+            tabs.size > 1 -> closeCurrentTab()
+            else -> super.onBackPressed()
+        }
     }
 
     override fun onDestroy() {
