@@ -1,0 +1,199 @@
+name: BLACK CAT Browser — Unified CI
+
+on:
+  push:
+    branches: [main, 'fix/**']
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: black-cat-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop-tests:
+    name: Desktop syntax and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Run syntax checks and unit tests
+        run: npm test
+
+  android-tests-build:
+    name: Android unit tests, emulator startup test and APK/AAB
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      signed: ${{ steps.signing.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - name: Install Android SDK 36
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.11.1'
+      - name: Run unit tests and startup instrumentation on TCG emulator
+        id: android-tests
+        env:
+          ANDROID_I_WANT_MY_TCG: 'yes'
+        uses: reactivecircus/android-emulator-runner@v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-boot-timeout: 1800
+          emulator-options: '-accel off -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics'
+          script: |
+            adb logcat -c
+            gradle -p android --no-daemon testDebugUnitTest connectedDebugAndroidTest
+      - name: Configure optional Android release signing
+        id: signing
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [[ -n "$ANDROID_KEYSTORE_BASE64" && -n "$ANDROID_KEYSTORE_PASSWORD" && -n "$ANDROID_KEY_ALIAS" && -n "$ANDROID_KEY_PASSWORD" ]]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/blackcat-release.jks"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Release signing secrets are incomplete; build outputs will be unsigned."
+          fi
+      - name: Build Android debug APK, release APK and AAB
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.ready == 'true' && format('{0}/blackcat-release.jks', runner.temp) || '' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: gradle -p android --no-daemon assembleDebug assembleRelease bundleRelease
+      - name: Write signing status
+        shell: bash
+        run: |
+          if [[ "${{ steps.signing.outputs.ready }}" == "true" ]]; then
+            echo "Signed using repository Android signing secrets." > android-release-signing.txt
+          else
+            echo "UNSIGNED BUILD — configure Android signing secrets before production distribution." > android-release-signing.txt
+          fi
+      - name: Upload Android builds and test reports
+        uses: actions/upload-artifact@v7
+        with:
+          name: black-cat-android
+          path: |
+            android/app/build/outputs/apk/debug/*.apk
+            android/app/build/outputs/apk/release/*.apk
+            android/app/build/outputs/bundle/release/*.aab
+            android/app/build/reports/tests/
+            android/app/build/outputs/androidTest-results/
+            android-release-signing.txt
+          if-no-files-found: error
+          retention-days: 90
+      - name: Capture emulator Logcat on failure
+        if: failure()
+        run: adb logcat -d -v threadtime > android-startup-logcat.txt || echo "Emulator Logcat unavailable." > android-startup-logcat.txt
+      - name: Upload Android diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: black-cat-android-diagnostics
+          path: android-startup-logcat.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+  desktop-packages:
+    name: Desktop package — ${{ matrix.os }}
+    needs: desktop-tests
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: black-cat-linux
+            command: linux
+          - os: windows-latest
+            artifact: black-cat-windows
+            command: desktop
+          - os: macos-latest
+            artifact: black-cat-macos
+            command: desktop
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Build Linux AppImage
+        if: matrix.command == 'linux'
+        run: npm run dist -- --linux AppImage --publish never
+      - name: Build Windows or macOS package
+        if: matrix.command == 'desktop'
+        run: npm run dist -- --publish never
+      - name: Upload desktop package
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: release/*
+          if-no-files-found: error
+          retention-days: 30
+
+  source-zip:
+    name: Create complete source ZIP
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Archive all tracked source files
+        run: git archive --format=zip --prefix=BLACK-CAT-Browser/ --output=BLACK-CAT-Browser-source.zip HEAD
+      - uses: actions/upload-artifact@v7
+        with:
+          name: black-cat-browser-source
+          path: BLACK-CAT-Browser-source.zip
+          if-no-files-found: error
+          retention-days: 90
+
+  publish-android-release:
+    name: Publish signed Android GitHub Release
+    needs: android-tests-build
+    if: startsWith(github.ref, 'refs/tags/v') && needs.android-tests-build.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: black-cat-android
+          path: android-release
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            android-release/**/*.apk
+            android-release/**/*.aab
+          generate_release_notes: true
