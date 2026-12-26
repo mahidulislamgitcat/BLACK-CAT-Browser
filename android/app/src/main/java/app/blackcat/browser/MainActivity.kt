@@ -223,6 +223,14 @@ class MainActivity : Activity() {
         privateMode: Boolean = false,
         initialTitle: String = "New tab"
     ) {
+        if (tabs.size >= MAX_OPEN_TABS) {
+            Toast.makeText(
+                this,
+                "You can keep up to $MAX_OPEN_TABS tabs open.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
         val engine = engineRegistry.active()
         lateinit var tab: BrowserTab
         val session = engine.createSession(this, object : EngineCallbacks {
@@ -1056,8 +1064,14 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        activeTab()?.session?.setActive(true)
+    }
+
     override fun onStop() {
         persistOpenTabs()
+        tabs.forEach { it.session.setActive(false) }
         super.onStop()
     }
 
@@ -1085,6 +1099,7 @@ class MainActivity : Activity() {
         private const val REQUEST_EXPORT_BACKUP = 7415
         private const val REQUEST_IMPORT_BACKUP = 7416
         private const val MAX_QUEUED_DOWNLOADS = 5
+        private const val MAX_OPEN_TABS = 20
         private const val MAX_BACKUP_FILE_BYTES = 6 * 1024 * 1024
     }
 }

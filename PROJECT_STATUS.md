@@ -76,9 +76,10 @@ A phase is not marked build-verified until the relevant GitHub Actions job succe
 - Play Console publication, app signing enrollment, staged rollout and update delivery are not automated.
 
 
-## Latest verified Android CI
+## Verification status (2026-12-26)
 
-- Workflow run: https://github.com/mahidulislamgitcat/BLACK-CAT-Browser/actions/runs/51904877704
-- Android `testDebugUnitTest` and `assembleDebug`: succeeded; debug APK artifact `black-cat-android-apk` uploaded.
-- The successful build verifies compilation and the current automated unit-test suite; it does not replace physical-device testing or a signed release build.
-- Follow-up fixes included Android EditText single-line setter compatibility, nullable GeckoView callback handling, a `CharArray` test cleanup correction, and correction of the PBKDF2 known-answer test vector.
+- During the repository audit, GitHub's Actions runs endpoint returned zero workflow runs. The previously recorded run ID 51904877704 could not be retrieved.
+- Consequently, the earlier claim that Android unit tests passed and the debug APK artifact was uploaded is not independently verifiable from the current Actions history.
+- The CI workflow is being upgraded to run Android unit tests plus fresh-install and Activity-recreation instrumentation tests on an emulator. Do not mark startup/device validation as complete until that workflow run is green.
+- Physical-device validation and signed release configuration remain outstanding.
+- See [Testing Workflow](docs/TESTING_WORKFLOW.md) and [GitHub Actions](https://github.com/mahidulislamgitcat/BLACK-CAT-Browser/actions).
