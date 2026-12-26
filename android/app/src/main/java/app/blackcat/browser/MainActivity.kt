@@ -130,7 +130,7 @@ class MainActivity : Activity() {
 
         addressBar = EditText(this).apply {
             contentDescription = "Address and search bar"
-            singleLine = true
+            setSingleLine(true)
             textSize = 14f
             hint = "Search or enter website"
             setTextColor(0xFFFFFFFF.toInt())
@@ -561,7 +561,7 @@ class MainActivity : Activity() {
     private fun showFindInPage() {
         val tab = activeTab() ?: return
         val input = EditText(this).apply {
-            singleLine = true
+            setSingleLine(true)
             hint = "Find text on this page"
             setTextColor(0xFFFFFFFF.toInt())
             setHintTextColor(0xFF9298A8.toInt())
