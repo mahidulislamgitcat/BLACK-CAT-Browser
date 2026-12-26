@@ -3,7 +3,7 @@
 const { app, BrowserWindow, WebContentsView, ipcMain, session, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const { safeUrl } = require('./url');
+const { safeUrl, isSafeWebUrl } = require('./url');
 
 const HOME_URL = 'https://www.google.com/';
 const PARTITION = 'persist:black-cat';
@@ -93,7 +93,10 @@ function attachEvents(tab) {
     return { action: 'deny' };
   });
   wc.on('will-navigate', (event, url) => {
-    if (/^(javascript|file|data):/i.test(url)) event.preventDefault();
+    if (!/^about:blank$/i.test(url) && !isSafeWebUrl(url)) event.preventDefault();
+  });
+  wc.on('will-redirect', (event, url) => {
+    if (!/^about:blank$/i.test(url) && !isSafeWebUrl(url)) event.preventDefault();
   });
 }
 function createTab(url = HOME_URL, activate = true) {

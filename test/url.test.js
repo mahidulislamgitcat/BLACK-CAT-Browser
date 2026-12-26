@@ -32,3 +32,15 @@ test('does not navigate to executable or local-file schemes', () => {
   assert.equal(safeUrl('file:///etc/passwd'), HOME_URL);
   assert.equal(safeUrl('data:text/html,hello'), HOME_URL);
 });
+
+
+test('rejects malformed HTTP addresses and credentialed URLs', () => {
+  assert.equal(safeUrl('https://'), HOME_URL);
+  assert.equal(safeUrl('https://user:pass@example.com'), HOME_URL);
+  assert.equal(safeUrl('https://example.com:99999'), HOME_URL);
+});
+
+test('allows only the internal blank about page', () => {
+  assert.equal(safeUrl('about:blank'), 'about:blank');
+  assert.equal(safeUrl('about:config'), HOME_URL);
+});
