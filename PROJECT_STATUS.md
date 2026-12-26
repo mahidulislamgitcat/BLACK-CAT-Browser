@@ -79,7 +79,7 @@ A phase is not marked build-verified until the relevant GitHub Actions job succe
 ## Verification status (2026-12-26)
 
 - The previous Android CI attempt did not reach app installation or launch. Its Android Emulator step failed because the hosted Linux runner lacked hardware acceleration and the bundled emulator rejected software CPU emulation.
-- This infrastructure failure is not evidence that the Android application itself crashed. The new Android smoke-test job uses the GitHub-hosted Intel macOS runner and an x86_64 Android emulator.
+- This infrastructure failure is not evidence that the Android application itself crashed. The new Android smoke-test job uses Linux TCG software CPU emulation explicitly through ANDROID_I_WANT_MY_TCG=yes, rather than relying on unavailable hardware acceleration. This can be slower, so the emulator boot allowance is increased.
 - Android validation is complete only when the unit tests, connected instrumentation tests, debug APK, release APK/AAB builds, and artifact upload all succeed.
 - Startup instrumentation checks fresh Activity launch, GeckoView attachment, and Activity recreation. It does not replace testing on the target physical phone.
 - Physical-device validation and release signing still require a real Android handset and the repository signing secrets.

@@ -9,9 +9,9 @@ The pull-request workflow runs four independent tracks:
 3. **Desktop packaging:** Linux AppImage, Windows installer and macOS package builds.
 4. **Source archive:** a clean ZIP containing all tracked repository source files, uploaded as the `black-cat-browser-source` workflow artifact for 90 days.
 
-## Why Android CI uses an Intel macOS runner
+## Why Android CI explicitly enables TCG
 
-The previous Linux emulator job failed before the app was installed or launched. The hosted runner lacked hardware acceleration, and the Android Emulator refused software CPU emulation. That was CI infrastructure failure, not an observed BLACK CAT app crash. The Android job now uses GitHub's `macos-15-intel` runner, which provides an Intel host for the x86_64 emulator.
+The first Linux emulator job failed before the app was installed or launched because the hosted runner did not expose hardware acceleration. Android Emulator's error message documents `ANDROID_I_WANT_MY_TCG=yes` as the opt-in for TCG software CPU emulation. The new Linux job sets that environment variable, forces `-accel off`, and allows a longer emulator boot timeout. This is slower than hardware acceleration but removes dependency on a scarce macOS runner. The earlier failure was CI infrastructure, not an observed BLACK CAT app crash.
 
 ## Local Android verification
 
