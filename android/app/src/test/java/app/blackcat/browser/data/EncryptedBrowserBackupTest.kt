@@ -24,7 +24,7 @@ class EncryptedBrowserBackupTest {
         val encrypted = EncryptedBrowserBackup.encrypt(plain, password)
         assertArrayEquals(plain, EncryptedBrowserBackup.decrypt(encrypted, password))
         encrypted.fill(0)
-        password.fill(0)
+        password.fill('\u0000')
     }
 
     @Test fun rejectsWrongPassphrase() {
