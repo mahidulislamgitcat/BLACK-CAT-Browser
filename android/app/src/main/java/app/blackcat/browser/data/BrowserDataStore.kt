@@ -1,6 +1,8 @@
 package app.blackcat.browser.data
 
 import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** Browser-owned metadata only; website storage remains owned by GeckoView. */
 class BrowserDataStore(context: Context) {
@@ -21,6 +23,46 @@ class BrowserDataStore(context: Context) {
     fun removeBookmark(url: String) {
         prefs.edit().putString(KEY_BOOKMARKS, bookmarks().filterNot { it == url }.joinToString("\n")).apply()
     }
+    fun addDownload(record: DownloadRecord) {
+        val items = downloads().filterNot { it.contentUri == record.contentUri }.toMutableList()
+        items.add(0, record)
+        val json = JSONArray()
+        items.take(MAX_DOWNLOADS).forEach { item ->
+            json.put(
+                JSONObject()
+                    .put("sourceUrl", item.sourceUrl)
+                    .put("fileName", item.fileName)
+                    .put("mimeType", item.mimeType)
+                    .put("contentUri", item.contentUri)
+                    .put("completedAt", item.completedAt)
+                    .put("sizeBytes", item.sizeBytes)
+            )
+        }
+        prefs.edit().putString(KEY_DOWNLOADS, json.toString()).apply()
+    }
+
+    fun downloads(): List<DownloadRecord> {
+        val encoded = prefs.getString(KEY_DOWNLOADS, "[]") ?: "[]"
+        val json = runCatching { JSONArray(encoded) }.getOrNull() ?: return emptyList()
+        val result = mutableListOf<DownloadRecord>()
+        for (index in 0 until json.length()) {
+            val item = json.optJSONObject(index) ?: continue
+            val contentUri = item.optString("contentUri")
+            if (contentUri.isBlank()) continue
+            result.add(
+                DownloadRecord(
+                    sourceUrl = item.optString("sourceUrl"),
+                    fileName = item.optString("fileName", "download"),
+                    mimeType = item.optString("mimeType", "application/octet-stream"),
+                    contentUri = contentUri,
+                    completedAt = item.optLong("completedAt"),
+                    sizeBytes = item.optLong("sizeBytes")
+                )
+            )
+        }
+        return result
+    }
+
     fun clearBrowserMetadata() {
         prefs.edit().remove(KEY_HISTORY).remove(KEY_BOOKMARKS).apply()
     }
@@ -30,6 +72,8 @@ class BrowserDataStore(context: Context) {
     companion object {
         private const val KEY_HISTORY = "history"
         private const val KEY_BOOKMARKS = "bookmarks"
+        private const val KEY_DOWNLOADS = "downloads_v1"
         private const val MAX_HISTORY = 500
+        private const val MAX_DOWNLOADS = 200
     }
 }

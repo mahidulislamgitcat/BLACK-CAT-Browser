@@ -1,6 +1,9 @@
 package app.blackcat.browser
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -15,6 +18,11 @@ import app.blackcat.browser.core.BrowserTab
 import app.blackcat.browser.core.OmniboxResolver
 import app.blackcat.browser.core.OmniboxResult
 import app.blackcat.browser.data.BrowserDataStore
+import app.blackcat.browser.data.DownloadRecord
+import app.blackcat.browser.engine.BrowserDownloadRequest
+import java.io.IOException
+import java.util.ArrayDeque
+import java.util.concurrent.Executors
 import app.blackcat.browser.engine.BrowserEngineRegistry
 import app.blackcat.browser.engine.EngineCallbacks
 import app.blackcat.browser.engine.GeckoViewEngine
@@ -39,6 +47,9 @@ class MainActivity : Activity() {
     private lateinit var dataStore: BrowserDataStore
     private val settings by lazy { getSharedPreferences("blackcat_settings", MODE_PRIVATE) }
     private val homeUrl = "https://www.google.com/"
+    private val downloadQueue = ArrayDeque<BrowserDownloadRequest>()
+    private var awaitingSaveLocation: BrowserDownloadRequest? = null
+    private val downloadExecutor = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -176,6 +187,19 @@ class MainActivity : Activity() {
                 }
             }
 
+            override fun onTitleChanged(title: String) {
+                runOnUiThread {
+                    tab.title = title
+                    if (activeTab()?.id == tab.id) {
+                        tabsButton.text = "Tab ${activeIndex + 1} / ${tabs.size} • ${title.take(24)}"
+                    }
+                }
+            }
+
+            override fun onDownloadRequested(request: BrowserDownloadRequest) {
+                runOnUiThread { enqueueDownload(request) }
+            }
+
             override fun onPageError(message: String) {
                 runOnUiThread { Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show() }
             }
@@ -259,7 +283,7 @@ class MainActivity : Activity() {
 
     private fun showBrowserMenu() {
         val items = arrayOf(
-            "New tab", "Tabs", "Bookmarks", "History",
+            "New tab", "Tabs", "Bookmarks", "History", "Downloads",
             "Search engine", "Rendering engine", "Clear history and bookmarks"
         )
         android.app.AlertDialog.Builder(this)
@@ -270,9 +294,10 @@ class MainActivity : Activity() {
                     1 -> showTabs()
                     2 -> showSavedItems(dataStore.bookmarks(), "Bookmarks")
                     3 -> showSavedItems(dataStore.history(), "History")
-                    4 -> showSearchSettings()
-                    5 -> showEngineSettings()
-                    6 -> clearBrowserMetadata()
+                    4 -> showDownloads()
+                    5 -> showSearchSettings()
+                    6 -> showEngineSettings()
+                    7 -> clearBrowserMetadata()
                 }
             }.show()
     }
@@ -287,6 +312,146 @@ class MainActivity : Activity() {
             .setItems(items.toTypedArray()) { _, which -> navigate(items[which]) }
             .setNegativeButton("Close", null)
             .show()
+    }
+
+    private fun showDownloads() {
+        val records = dataStore.downloads()
+        if (records.isEmpty()) {
+            Toast.makeText(this, "No downloads yet", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = records.map { "${it.fileName} • ${formatBytes(it.sizeBytes)}" }.toTypedArray()
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Downloads")
+            .setItems(labels) { _, which -> openDownloadedFile(records[which]) }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun openDownloadedFile(record: DownloadRecord) {
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(Uri.parse(record.contentUri), record.mimeType)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "No app can open this file type.", Toast.LENGTH_SHORT).show()
+        } catch (_: SecurityException) {
+            Toast.makeText(this, "File access has expired. Save the file again.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun enqueueDownload(request: BrowserDownloadRequest) {
+        if (downloadQueue.size >= MAX_QUEUED_DOWNLOADS) {
+            runCatching { request.body.close() }
+            Toast.makeText(this, "Too many downloads are waiting. Try again later.", Toast.LENGTH_LONG).show()
+            return
+        }
+        downloadQueue.addLast(request)
+        launchNextDownloadPicker()
+    }
+
+    private fun launchNextDownloadPicker() {
+        if (awaitingSaveLocation != null || downloadQueue.isEmpty()) return
+        val request = downloadQueue.removeFirst()
+        awaitingSaveLocation = request
+        val picker = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = request.mimeType
+            putExtra(Intent.EXTRA_TITLE, request.suggestedFileName)
+        }
+        try {
+            startActivityForResult(picker, REQUEST_SAVE_DOWNLOAD)
+        } catch (_: ActivityNotFoundException) {
+            awaitingSaveLocation = null
+            runCatching { request.body.close() }
+            Toast.makeText(this, "No file picker is available on this device.", Toast.LENGTH_LONG).show()
+            launchNextDownloadPicker()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_SAVE_DOWNLOAD) return
+
+        val request = awaitingSaveLocation
+        awaitingSaveLocation = null
+        val destination = if (resultCode == RESULT_OK) data?.data else null
+        if (request == null) {
+            launchNextDownloadPicker()
+            return
+        }
+        if (destination == null) {
+            runCatching { request.body.close() }
+            Toast.makeText(this, "Download cancelled.", Toast.LENGTH_SHORT).show()
+            launchNextDownloadPicker()
+            return
+        }
+
+        runCatching {
+            contentResolver.takePersistableUriPermission(
+                destination,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        copyDownloadToUri(request, destination)
+        launchNextDownloadPicker()
+    }
+
+    private fun copyDownloadToUri(request: BrowserDownloadRequest, destination: Uri) {
+        downloadExecutor.execute {
+            try {
+                val output = contentResolver.openOutputStream(destination)
+                    ?: throw IOException("Could not open the selected destination.")
+                var copied = 0L
+                request.body.use { input ->
+                    output.use { target ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            target.write(buffer, 0, count)
+                            copied += count
+                        }
+                        target.flush()
+                    }
+                }
+                dataStore.addDownload(
+                    DownloadRecord(
+                        sourceUrl = request.sourceUrl,
+                        fileName = request.suggestedFileName,
+                        mimeType = request.mimeType,
+                        contentUri = destination.toString(),
+                        completedAt = System.currentTimeMillis(),
+                        sizeBytes = copied
+                    )
+                )
+                runOnUiThread {
+                    Toast.makeText(
+                        this,
+                        "Saved ${request.suggestedFileName} (${formatBytes(copied)}).",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } catch (error: Exception) {
+                runCatching { request.body.close() }
+                runOnUiThread {
+                    Toast.makeText(
+                        this,
+                        "Download failed: ${error.localizedMessage ?: "Unable to save file."}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
+    private fun formatBytes(bytes: Long): String = when {
+        bytes >= 1024L * 1024L -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
+        bytes >= 1024L -> String.format("%.1f KB", bytes / 1024.0)
+        else -> "$bytes B"
     }
 
     private fun showSearchSettings() {
@@ -343,6 +508,16 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         tabs.forEach { it.session.stop(); it.session.destroy() }
         tabs.clear()
+        downloadQueue.forEach { runCatching { it.body.close() } }
+        downloadQueue.clear()
+        awaitingSaveLocation?.let { runCatching { it.body.close() } }
+        awaitingSaveLocation = null
+        downloadExecutor.shutdown()
         super.onDestroy()
+    }
+
+    companion object {
+        private const val REQUEST_SAVE_DOWNLOAD = 7413
+        private const val MAX_QUEUED_DOWNLOADS = 5
     }
 }

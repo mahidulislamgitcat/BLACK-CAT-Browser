@@ -1,30 +1,28 @@
-# Project status
+# BLACK CAT Browser — Project Status
 
-## Issues found and fixed
+## Desktop
 
-- Popup links now open in the newly created active tab.
-- Ctrl+Shift+T restores the last closed tab instead of triggering Ctrl+T.
-- Bookmarks, browsing history, and download records persist in the app's user-data folder.
-- Downloads still in progress when the browser closes are labelled as interrupted on the next launch.
-- Clear browsing data clears browser history, site storage, and cache.
-- Browser content starts directly below the 130 px browser toolbar.
-- Added a Bookmarks menu entry and Ctrl+Shift+O shortcut.
-- Fixed address parsing for domains, localhost, IP loopback, and search terms; blocked executable/local-file URL schemes.
-- Migrated deprecated BrowserView usage to WebContentsView and close tab contents when they are no longer needed.
+The existing Electron desktop application and cross-platform packaging workflow are maintained in the root project. Desktop runtime and installer validation remain separate from Android validation.
 
-## Automated validation
+## Android roadmap
 
-- GitHub Actions: passed on the WebContentsView migration commit.
-- npm install: passed.
-- npm test: passed (JavaScript syntax checks and six URL normalization tests).
+| Phase | Scope | Status |
+|---|---|---|
+| Framework One | Browser foundation, GeckoView adapter, tabs, omnibox and search providers | Source implemented; awaiting confirmed green Android CI |
+| Framework Two | Download save flow, download history, tab titles and filename safety | Source implemented; awaiting Android CI and device validation |
+| Framework Three | Permission manager, private profiles, tracking protection and browsing-data controls | Planned |
+| Framework Four | PDF, print, find-in-page, media and reader-mode integrations | Planned |
+| Framework Five | Crash recovery, session restore, performance and accessibility validation | Planned |
+| Framework Six | Optional account, encrypted sync and conflict handling | Planned |
+| Release | Compatibility/security audits, signed build and update process | Planned |
 
-## Still requires desktop validation
+## Framework Two boundaries
 
-A full interactive desktop launch, real website navigation, download testing, and installer packaging have not been exercised in this CI environment. Please run:
+- Downloads use Android's Storage Access Framework; the user chooses the target location.
+- No broad shared-storage permission is requested.
+- Downloads do not yet support resume, retries, notifications or malware scanning.
+- Private browsing and fine-grained site permissions are not implemented yet.
 
-```bash
-npm install
-npm test
-npm start
-npm run dist
-```
+## Verification policy
+
+A phase is not marked build-verified until the relevant GitHub Actions job succeeds. A debug APK is not called installable until the workflow produces and uploads the APK artifact. Device-specific behavior still requires physical Android testing.

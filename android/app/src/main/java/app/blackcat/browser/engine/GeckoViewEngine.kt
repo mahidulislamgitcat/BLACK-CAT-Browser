@@ -2,9 +2,11 @@ package app.blackcat.browser.engine
 
 import android.content.Context
 import android.view.ViewGroup
+import app.blackcat.browser.core.DownloadFileName
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoView
+import org.mozilla.geckoview.WebResponse
 
 /** Gecko owns page rendering; the browser core sees only BrowserEngineSession. */
 class GeckoViewEngine : BrowserEngine {
@@ -57,6 +59,33 @@ private class GeckoViewSession(
                 if (!success) callbacks.onPageError("The page could not be loaded.")
             }
         }
+        session.contentDelegate = object : GeckoSession.ContentDelegate {
+            override fun onTitleChange(session: GeckoSession, title: String?) {
+                if (!title.isNullOrBlank()) callbacks.onTitleChanged(title)
+            }
+
+            override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
+                val body = response.body
+                if (body == null) {
+                    callbacks.onPageError("The download response did not contain a file.")
+                    return
+                }
+                response.setReadTimeoutMillis(DOWNLOAD_READ_TIMEOUT_MS)
+                val contentType = response.headers.entries
+                    .firstOrNull { it.key.equals("content-type", ignoreCase = true) }
+                    ?.value?.substringBefore(';')?.trim()
+                    ?.takeIf { it.contains('/') }
+                    ?: "application/octet-stream"
+                val disposition = response.headers.entries
+                    .firstOrNull { it.key.equals("content-disposition", ignoreCase = true) }
+                    ?.value
+                val fileName = DownloadFileName.fromResponse(response.uri, disposition, contentType)
+                callbacks.onDownloadRequested(
+                    BrowserDownloadRequest(response.uri, fileName, contentType, body)
+                )
+            }
+        }
+
         session.open(runtime)
         geckoView.setSession(session)
         geckoView.layoutParams = ViewGroup.LayoutParams(
@@ -78,5 +107,9 @@ private class GeckoViewSession(
         if (destroyed) return
         destroyed = true
         session.close()
+    }
+    
+    companion object {
+        private const val DOWNLOAD_READ_TIMEOUT_MS = 10 * 60 * 1000L
     }
 }
