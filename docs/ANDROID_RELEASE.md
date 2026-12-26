@@ -7,7 +7,7 @@ The workflow `.github/workflows/android-release.yml` runs when a tag matching `v
 - Release APK: `android/app/build/outputs/apk/release/app-release.apk`
 - Android App Bundle: `android/app/build/outputs/bundle/release/app-release.aab`
 
-The workflow uploads the outputs as a GitHub Actions artifact. It publishes a GitHub Release from a tag only when signing is configured.
+The workflow uses AGP 9.1.1 with built-in Kotlin and Gradle 9.3.1, and uploads the outputs as a GitHub Actions artifact. It publishes a GitHub Release from a tag only when signing is configured.
 
 ## Configure release signing
 

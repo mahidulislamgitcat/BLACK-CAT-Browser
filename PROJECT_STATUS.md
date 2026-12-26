@@ -55,6 +55,10 @@ The existing Electron desktop application and cross-platform packaging workflow 
 - Downloads do not yet support resume, retries, notifications or malware scanning.
 - Private browsing and fine-grained site permissions are not implemented yet.
 
+## Current Android toolchain
+
+GeckoView 162 currently requires compileSdk 37. The project uses Android Gradle Plugin 9.1.1, its built-in Kotlin support and Gradle 9.3.1. The Android CI run is required to verify this toolchain and application source together.
+
 ## Verification policy
 
 A phase is not marked build-verified until the relevant GitHub Actions job succeeds. A debug APK is not called installable until the workflow produces and uploads the APK artifact. Device-specific behavior still requires physical Android testing.

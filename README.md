@@ -9,7 +9,7 @@ BLACK CAT Browser has an Electron desktop application and an Android application
 - Framework Two — Everyday Browser: tab titles, download saving through Android's system file picker, persistent download history and opening saved files.
   See [Framework Two](docs/ANDROID_FRAMEWORK_TWO.md).
 
-The Android code lives under android/. Build and test with JDK 17, Android SDK 36, Android Gradle Plugin 8.9.1 and Gradle 8.11.1:
+The Android code lives under android/. Build and test with JDK 17, Android SDK 37, Android Gradle Plugin 9.1.1 and Gradle 9.3.1:
 
 ```bash
 gradle -p android testDebugUnitTest assembleDebug
@@ -36,3 +36,5 @@ The Android toolchain targets compileSdk 36 because the current GeckoView depend
 - Framework Six — Portable encrypted backup: AES-256-GCM encrypted export/import of normal history, bookmarks and tab URLs. This is portable offline backup, not a hosted cloud-sync service. See [Framework Six](docs/ANDROID_FRAMEWORK_SIX.md).
 
 - Release engineering: tag-triggered Android APK/AAB release builds. Release artifacts are signed only when the four Android signing secrets are configured in GitHub; otherwise builds are explicitly unsigned and are not published as Play Store-ready releases. See [Android release guide](docs/ANDROID_RELEASE.md).
+
+Android uses AGP built-in Kotlin support; the legacy `org.jetbrains.kotlin.android` plugin is not applied.
