@@ -19,6 +19,12 @@ object OmniboxResolver {
         val value = input.trim()
         if (value.isEmpty()) return OmniboxResult.Invalid("Enter a website or search term.")
 
+        if (!value.any { it.isWhitespace() } && simpleHost.matches(value)) {
+            val url = "https://$value"
+            return if (isSafeWebUrl(url)) OmniboxResult.Navigate(url)
+            else OmniboxResult.Invalid("The website address or port is invalid.")
+        }
+
         if (explicitScheme.containsMatchIn(value)) {
             val scheme = value.substringBefore(":").lowercase()
             if (scheme != "http" && scheme != "https") {
@@ -26,12 +32,6 @@ object OmniboxResolver {
             }
             return if (isSafeWebUrl(value)) OmniboxResult.Navigate(value)
             else OmniboxResult.Invalid("Enter a valid HTTP or HTTPS website address.")
-        }
-
-        if (!value.any { it.isWhitespace() } && simpleHost.matches(value)) {
-            val url = "https://$value"
-            return if (isSafeWebUrl(url)) OmniboxResult.Navigate(url)
-            else OmniboxResult.Invalid("The website address or port is invalid.")
         }
 
         return OmniboxResult.Search(provider.buildSearchUrl(value))
