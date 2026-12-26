@@ -513,7 +513,7 @@ class MainActivity : Activity() {
             pendingImportPassphrase = null
             val source = if (resultCode == RESULT_OK) data?.data else null
             if (passphrase == null || source == null) {
-                passphrase?.fill('\\u0000')
+                passphrase?.fill(0.toChar())
                 Toast.makeText(this, "Backup import cancelled.", Toast.LENGTH_SHORT).show()
             } else {
                 importEncryptedBackup(source, passphrase)
@@ -710,7 +710,7 @@ class MainActivity : Activity() {
                             val encrypted = runCatching {
                                 EncryptedBrowserBackup.encrypt(payload, secret)
                             }
-                            secret.fill('\\u0000')
+                            secret.fill(0.toChar())
                             payload.fill(0)
                             runOnUiThread {
                                 encrypted.fold(
@@ -768,7 +768,7 @@ class MainActivity : Activity() {
                     Toast.makeText(this, "Enter the backup passphrase (12+ characters).", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
-                pendingImportPassphrase?.fill('\\u0000')
+                pendingImportPassphrase?.fill(0.toChar())
                 pendingImportPassphrase = pass.toCharArray()
                 dialog.dismiss()
                 val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -778,7 +778,7 @@ class MainActivity : Activity() {
                 try {
                     startActivityForResult(picker, REQUEST_IMPORT_BACKUP)
                 } catch (_: ActivityNotFoundException) {
-                    pendingImportPassphrase?.fill('\\u0000')
+                    pendingImportPassphrase?.fill(0.toChar())
                     pendingImportPassphrase = null
                     Toast.makeText(this, "No file picker is available.", Toast.LENGTH_LONG).show()
                 }
@@ -874,7 +874,7 @@ class MainActivity : Activity() {
                     ).show()
                 }
             } finally {
-                passphrase.fill('\\u0000')
+                passphrase.fill(0.toChar())
             }
         }
     }
@@ -1061,7 +1061,7 @@ class MainActivity : Activity() {
         awaitingPdfStream = null
         awaitingBackupBytes?.fill(0)
         awaitingBackupBytes = null
-        pendingImportPassphrase?.fill('\\u0000')
+        pendingImportPassphrase?.fill(0.toChar())
         pendingImportPassphrase = null
         downloadExecutor.shutdown()
         super.onDestroy()
