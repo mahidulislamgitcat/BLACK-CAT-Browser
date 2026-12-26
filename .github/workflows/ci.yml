@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${ github.workflow }-${ github.event.pull_request.number || github.ref }
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -54,7 +54,7 @@ jobs:
 
       - name: Run Android unit tests and startup instrumentation on hardware-accelerated emulator
         id: android-emulator-tests
-        uses: ReactiveCircus/android-emulator-runner@v2.38.0
+        uses: reactivecircus/android-emulator-runner@v2.38.0
         with:
           api-level: 35
           target: google_apis
@@ -97,7 +97,7 @@ jobs:
           retention-days: 14
 
   build-desktop:
-    name: Build desktop package (${ matrix.os })
+    name: Build desktop package (${{ matrix.os }})
     needs: validate-desktop
     strategy:
       fail-fast: false
@@ -109,7 +109,7 @@ jobs:
             artifact: black-cat-windows
           - os: macos-latest
             artifact: black-cat-macos
-    runs-on: ${ matrix.os }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
@@ -126,7 +126,7 @@ jobs:
         run: npm run dist -- --linux AppImage --publish never
       - uses: actions/upload-artifact@v7
         with:
-          name: ${ matrix.artifact }
+          name: ${{ matrix.artifact }}
           path: release/*
           if-no-files-found: error
           retention-days: 14
