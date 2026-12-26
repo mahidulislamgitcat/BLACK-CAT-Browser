@@ -3,6 +3,7 @@ package app.blackcat.browser
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.text.InputType
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
@@ -18,10 +19,12 @@ import app.blackcat.browser.core.BrowserTab
 import app.blackcat.browser.core.OmniboxResolver
 import app.blackcat.browser.core.OmniboxResult
 import app.blackcat.browser.data.BrowserDataStore
+import app.blackcat.browser.data.EncryptedBrowserBackup
 import app.blackcat.browser.data.DownloadRecord
 import app.blackcat.browser.data.OpenTabRecord
 import app.blackcat.browser.engine.BrowserDownloadRequest
 import java.io.IOException
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.ArrayDeque
 import java.util.concurrent.Executors
@@ -53,6 +56,8 @@ class MainActivity : Activity() {
     private val downloadQueue = ArrayDeque<BrowserDownloadRequest>()
     private var awaitingSaveLocation: BrowserDownloadRequest? = null
     private var awaitingPdfStream: InputStream? = null
+    private var awaitingBackupBytes: ByteArray? = null
+    private var pendingImportPassphrase: CharArray? = null
     private val downloadExecutor = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -378,6 +383,7 @@ class MainActivity : Activity() {
         val items = arrayOf(
             "New tab", "New private tab", "Tabs", "Bookmarks", "History", "Downloads",
             "Find in page", "Save page as PDF", "Print page",
+            "Export encrypted backup", "Import encrypted backup",
             "Search engine", "Rendering engine", "Clear all browsing data"
         )
         android.app.AlertDialog.Builder(this)
@@ -393,9 +399,11 @@ class MainActivity : Activity() {
                     6 -> showFindInPage()
                     7 -> saveCurrentPageAsPdf()
                     8 -> printCurrentPage()
-                    9 -> showSearchSettings()
-                    10 -> showEngineSettings()
-                    11 -> confirmClearAllBrowsingData()
+                    9 -> showBackupExportDialog()
+                    10 -> showBackupImportDialog()
+                    11 -> showSearchSettings()
+                    12 -> showEngineSettings()
+                    13 -> confirmClearAllBrowsingData()
                 }
             }.show()
     }
@@ -483,6 +491,32 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "PDF save cancelled.", Toast.LENGTH_SHORT).show()
             } else {
                 copyPdfToUri(stream, destination)
+            }
+            return
+        }
+        if (requestCode == REQUEST_EXPORT_BACKUP) {
+            val bytes = awaitingBackupBytes
+            awaitingBackupBytes = null
+            val destination = if (resultCode == RESULT_OK) data?.data else null
+            if (bytes == null) {
+                Toast.makeText(this, "Backup export was interrupted.", Toast.LENGTH_SHORT).show()
+            } else if (destination == null) {
+                bytes.fill(0)
+                Toast.makeText(this, "Backup export cancelled.", Toast.LENGTH_SHORT).show()
+            } else {
+                copyBackupBytesToUri(bytes, destination)
+            }
+            return
+        }
+        if (requestCode == REQUEST_IMPORT_BACKUP) {
+            val passphrase = pendingImportPassphrase
+            pendingImportPassphrase = null
+            val source = if (resultCode == RESULT_OK) data?.data else null
+            if (passphrase == null || source == null) {
+                passphrase?.fill('\\u0000')
+                Toast.makeText(this, "Backup import cancelled.", Toast.LENGTH_SHORT).show()
+            } else {
+                importEncryptedBackup(source, passphrase)
             }
             return
         }
@@ -623,6 +657,224 @@ class MainActivity : Activity() {
                         Toast.LENGTH_LONG
                     ).show()
                 }
+            }
+        }
+    }
+
+    private fun showBackupExportDialog() {
+        val password = EditText(this).apply {
+            hint = "Backup passphrase (12+ characters)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val confirmation = EditText(this).apply {
+            hint = "Confirm passphrase"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val fields = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 8, 32, 0)
+            addView(password, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+            addView(confirmation, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Export encrypted backup")
+            .setMessage(
+                "History, bookmarks and normal tab URLs will be encrypted. Private tabs, " +
+                    "cookies, passwords and downloaded files are not included. Keep this passphrase safe."
+            )
+            .setView(fields)
+            .setPositiveButton("Encrypt and save", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val first = password.text.toString()
+                val second = confirmation.text.toString()
+                when {
+                    first.length < 12 ->
+                        Toast.makeText(this, "Use at least 12 characters.", Toast.LENGTH_SHORT).show()
+                    first != second ->
+                        Toast.makeText(this, "Passphrases do not match.", Toast.LENGTH_SHORT).show()
+                    else -> {
+                        persistOpenTabs()
+                        val secret = first.toCharArray()
+                        val payload = dataStore.createEncryptedBackupPayload(
+                            searchRegistry.activeProviderId
+                        )
+                        dialog.dismiss()
+                        downloadExecutor.execute {
+                            val encrypted = runCatching {
+                                EncryptedBrowserBackup.encrypt(payload, secret)
+                            }
+                            secret.fill('\\u0000')
+                            payload.fill(0)
+                            runOnUiThread {
+                                encrypted.fold(
+                                    onSuccess = { bytes ->
+                                        awaitingBackupBytes = bytes
+                                        val picker = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                                            addCategory(Intent.CATEGORY_OPENABLE)
+                                            type = "application/octet-stream"
+                                            putExtra(Intent.EXTRA_TITLE, "black-cat-browser-backup.bcat")
+                                        }
+                                        try {
+                                            startActivityForResult(picker, REQUEST_EXPORT_BACKUP)
+                                        } catch (_: ActivityNotFoundException) {
+                                            awaitingBackupBytes = null
+                                            bytes.fill(0)
+                                            Toast.makeText(this, "No file picker is available.", Toast.LENGTH_LONG).show()
+                                        }
+                                    },
+                                    onFailure = { error ->
+                                        Toast.makeText(
+                                            this,
+                                            "Backup encryption failed: ${error.localizedMessage ?: "Unable to encrypt backup."}",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showBackupImportDialog() {
+        val password = EditText(this).apply {
+            hint = "Backup passphrase"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Import encrypted backup")
+            .setMessage(
+                "Import replaces this browser's history, bookmarks and saved normal tabs. " +
+                    "The current download list and saved files are not imported."
+            )
+            .setView(password)
+            .setPositiveButton("Choose backup file", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val pass = password.text.toString()
+                if (pass.length < 12) {
+                    Toast.makeText(this, "Enter the backup passphrase (12+ characters).", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                pendingImportPassphrase?.fill('\\u0000')
+                pendingImportPassphrase = pass.toCharArray()
+                dialog.dismiss()
+                val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                }
+                try {
+                    startActivityForResult(picker, REQUEST_IMPORT_BACKUP)
+                } catch (_: ActivityNotFoundException) {
+                    pendingImportPassphrase?.fill('\\u0000')
+                    pendingImportPassphrase = null
+                    Toast.makeText(this, "No file picker is available.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun copyBackupBytesToUri(bytes: ByteArray, destination: Uri) {
+        downloadExecutor.execute {
+            try {
+                val output = contentResolver.openOutputStream(destination)
+                    ?: throw IOException("Could not open the backup destination.")
+                output.use { it.write(bytes); it.flush() }
+                runOnUiThread {
+                    Toast.makeText(this, "Encrypted backup saved.", Toast.LENGTH_LONG).show()
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    Toast.makeText(
+                        this,
+                        "Backup save failed: ${error.localizedMessage ?: "Unable to save file."}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } finally {
+                bytes.fill(0)
+            }
+        }
+    }
+
+    private fun importEncryptedBackup(uri: Uri, passphrase: CharArray) {
+        downloadExecutor.execute {
+            try {
+                val input = contentResolver.openInputStream(uri)
+                    ?: throw IOException("Could not open the selected backup.")
+                val encrypted = input.use { source ->
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    while (true) {
+                        val count = source.read(buffer)
+                        if (count < 0) break
+                        if (output.size() + count > MAX_BACKUP_FILE_BYTES) {
+                            throw IOException("Backup file exceeds the 6 MB safety limit.")
+                        }
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                }
+                val plain = EncryptedBrowserBackup.decrypt(encrypted, passphrase)
+                encrypted.fill(0)
+                val result = runCatching {
+                    dataStore.importEncryptedBackupPayload(plain)
+                }
+                plain.fill(0)
+                runOnUiThread {
+                    result.fold(
+                        onSuccess = { summary ->
+                            if (searchRegistry.available().any { it.id == summary.searchProviderId }) {
+                                searchRegistry.select(summary.searchProviderId)
+                                settings.edit().putString("search_provider", summary.searchProviderId).apply()
+                            }
+                            tabs.forEach { it.session.stop(); it.session.destroy() }
+                            tabs.clear()
+                            activeIndex = -1
+                            pageHost.removeAllViews()
+                            if (dataStore.openTabs().isNotEmpty()) restoreOpenTabs() else {
+                                settings.edit().putString("last_url", homeUrl).apply()
+                                openTab(homeUrl)
+                            }
+                            Toast.makeText(
+                                this,
+                                "Backup imported: ${summary.bookmarkCount} bookmarks, " +
+                                    "${summary.historyCount} history entries, ${summary.tabCount} tabs.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        },
+                        onFailure = { error ->
+                            Toast.makeText(
+                                this,
+                                "Backup import failed: ${error.localizedMessage ?: "Invalid backup."}",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    )
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    Toast.makeText(
+                        this,
+                        "Backup could not be opened: ${error.localizedMessage ?: "Wrong passphrase or damaged file."}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } finally {
+                passphrase.fill('\\u0000')
             }
         }
     }
@@ -807,6 +1059,10 @@ class MainActivity : Activity() {
         awaitingSaveLocation = null
         awaitingPdfStream?.let { runCatching { it.close() } }
         awaitingPdfStream = null
+        awaitingBackupBytes?.fill(0)
+        awaitingBackupBytes = null
+        pendingImportPassphrase?.fill('\\u0000')
+        pendingImportPassphrase = null
         downloadExecutor.shutdown()
         super.onDestroy()
     }
@@ -814,6 +1070,9 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_SAVE_DOWNLOAD = 7413
         private const val REQUEST_SAVE_PDF = 7414
+        private const val REQUEST_EXPORT_BACKUP = 7415
+        private const val REQUEST_IMPORT_BACKUP = 7416
         private const val MAX_QUEUED_DOWNLOADS = 5
+        private const val MAX_BACKUP_FILE_BYTES = 6 * 1024 * 1024
     }
 }

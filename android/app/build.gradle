@@ -13,8 +13,8 @@ android {
         applicationId 'app.blackcat.browser'
         minSdk 23
         targetSdk 35
-        versionCode 5
-        versionName '1.4.0-framework-five'
+        versionCode 6
+        versionName '1.5.0-framework-six'
     }
 
     compileOptions {

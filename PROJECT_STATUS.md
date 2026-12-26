@@ -13,7 +13,7 @@ The existing Electron desktop application and cross-platform packaging workflow 
 | Framework Three | Private tabs, tracking protection, permission defaults and browsing-data clearing | Source implemented; awaiting Android CI and device validation |
 | Framework Four | Find-in-page, webpage PDF export and Android print dialog | Source implemented; awaiting Android CI and device validation |
 | Framework Five | Non-private URL-level tab restoration, web-aware back handling and accessibility labels | Source implemented; awaiting Android CI and device validation |
-| Framework Six | Optional account, encrypted sync and conflict handling | Planned |
+| Framework Six | Password-encrypted portable backup and safe import/restore | Source implemented; awaiting Android CI and device validation; hosted cloud sync not configured |
 | Release | Compatibility/security audits, signed build and update process | Planned |
 
 ## Framework Three boundaries
@@ -23,6 +23,14 @@ The existing Electron desktop application and cross-platform packaging workflow 
 - Website notification permission is requested with a site-specific prompt; camera, microphone, geolocation and other Android runtime permissions are denied by default until an explicit OS permission flow is implemented.
 - Clear all browsing data closes active tabs before asking GeckoView to clear its runtime data. It removes browser history, bookmarks and download-list metadata but does not delete files that the user saved to device storage.
 - Per-site permission revocation UI and fine-grained runtime permission grants remain future work.
+
+## Framework Six boundaries
+
+- Export/import uses a portable password-derived AES-256-GCM format with PBKDF2-HMAC-SHA256 key derivation.
+- The archive contains only normal history, bookmarks, open-tab URLs/titles and the selected search provider.
+- Private tabs, cookies, passwords, downloaded file contents and local document URIs are excluded.
+- Import validates the format, size and HTTP/HTTPS URL set before replacing browser metadata.
+- This is an encrypted file backup that can be copied between devices; there is no account server or live cloud sync endpoint configured.
 
 ## Framework Five boundaries
 
