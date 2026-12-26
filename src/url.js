@@ -33,12 +33,12 @@ function safeUrl(input) {
   if (/^(localhost|127\.0\.0\.1)(:\d+)?([/?#].*)?$/i.test(value)) {
     return normalizedWebUrl('http://' + value) || HOME_URL;
   }
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(value)) {
-    return normalizedWebUrl(value) || HOME_URL;
-  }
   if (/^(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(?::\d+)?([/?#].*)?$/.test(value) ||
       /^(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?([/?#].*)?$/.test(value)) {
     return normalizedWebUrl('https://' + value) || HOME_URL;
+  }
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(value)) {
+    return normalizedWebUrl(value) || HOME_URL;
   }
   return SEARCH_URL + encodeURIComponent(value);
 }
