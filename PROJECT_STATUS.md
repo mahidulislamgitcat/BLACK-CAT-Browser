@@ -14,7 +14,7 @@ The existing Electron desktop application and cross-platform packaging workflow 
 | Framework Four | Find-in-page, webpage PDF export and Android print dialog | Source implemented; awaiting Android CI and device validation |
 | Framework Five | Non-private URL-level tab restoration, web-aware back handling and accessibility labels | Source implemented; awaiting Android CI and device validation |
 | Framework Six | Password-encrypted portable backup and safe import/restore | Source implemented; awaiting Android CI and device validation; hosted cloud sync not configured |
-| Release | Compatibility/security audits, signed build and update process | Planned |
+| Release | Tag-based APK/AAB pipeline with optional configured signing | Source implemented; awaiting CI and signing-secret setup |
 
 ## Framework Three boundaries
 
@@ -58,3 +58,11 @@ The existing Electron desktop application and cross-platform packaging workflow 
 ## Verification policy
 
 A phase is not marked build-verified until the relevant GitHub Actions job succeeds. A debug APK is not called installable until the workflow produces and uploads the APK artifact. Device-specific behavior still requires physical Android testing.
+
+## Release boundaries
+
+- A release tag triggers Android unit tests and APK/AAB packaging.
+- Signed builds require repository secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD.
+- Without these secrets, CI can produce unsigned release APK/AAB artifacts but must not publish them as store-ready.
+- The repository contains no signing private key. Never commit a keystore or signing password.
+- Play Console publication, app signing enrollment, staged rollout and update delivery are not automated.

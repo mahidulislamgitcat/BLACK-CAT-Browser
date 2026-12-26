@@ -58,8 +58,8 @@ object EncryptedBrowserBackup {
         val iterations = buffer.int
         require(iterations == ITERATIONS) { "Backup key settings are not supported." }
 
-        val salt = ByteArray(SALT_BYTES).also(buffer::get)
-        val nonce = ByteArray(NONCE_BYTES).also(buffer::get)
+        val salt = ByteArray(SALT_BYTES).also { buffer.get(it) }
+        val nonce = ByteArray(NONCE_BYTES).also { buffer.get(it) }
         val header = envelope.copyOfRange(0, HEADER_BYTES)
         val cipherText = envelope.copyOfRange(HEADER_BYTES, envelope.size)
         val key = deriveKey(passphrase, salt, iterations)
@@ -79,7 +79,11 @@ object EncryptedBrowserBackup {
         return try {
             val raw = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
                 .generateSecret(spec).encoded
-            SecretKeySpec(raw, "AES")
+            try {
+                SecretKeySpec(raw, "AES")
+            } finally {
+                raw.fill(0)
+            }
         } finally {
             spec.clearPassword()
         }

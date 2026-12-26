@@ -4,6 +4,7 @@ plugins {
 }
 
 def geckoViewVersion = '162.0.20261218144139'
+def releaseKeystorePath = System.getenv('ANDROID_KEYSTORE_PATH')
 
 android {
     namespace 'app.blackcat.browser'
@@ -24,6 +25,26 @@ android {
 
     kotlinOptions {
         jvmTarget = '17'
+    }
+
+    signingConfigs {
+        release {
+            if (releaseKeystorePath) {
+                storeFile file(releaseKeystorePath)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (releaseKeystorePath) {
+                signingConfig signingConfigs.release
+            }
+        }
     }
 }
 

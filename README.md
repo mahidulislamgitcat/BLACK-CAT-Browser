@@ -34,3 +34,5 @@ GitHub Actions validates the desktop project, builds desktop artifacts, and runs
 The Android toolchain targets compileSdk 36 because the current GeckoView dependency tree includes AndroidX Media3 libraries requiring API 36.
 
 - Framework Six — Portable encrypted backup: AES-256-GCM encrypted export/import of normal history, bookmarks and tab URLs. This is portable offline backup, not a hosted cloud-sync service. See [Framework Six](docs/ANDROID_FRAMEWORK_SIX.md).
+
+- Release engineering: tag-triggered Android APK/AAB release builds. Release artifacts are signed only when the four Android signing secrets are configured in GitHub; otherwise builds are explicitly unsigned and are not published as Play Store-ready releases. See [Android release guide](docs/ANDROID_RELEASE.md).
