@@ -36,10 +36,10 @@ jobs:
       - run: npm install
       - name: Build desktop packages (Windows and macOS)
         if: runner.os != 'Linux'
-        run: npm run dist
+        run: npm run dist -- --publish never
       - name: Build Linux AppImage
         if: runner.os == 'Linux'
-        run: npm run dist -- --linux AppImage
+        run: npm run dist -- --linux AppImage --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
