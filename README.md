@@ -9,7 +9,7 @@ BLACK CAT Browser has an Electron desktop application and an Android application
 - Framework Two — Everyday Browser: tab titles, download saving through Android's system file picker, persistent download history and opening saved files.
   See [Framework Two](docs/ANDROID_FRAMEWORK_TWO.md).
 
-The Android code lives under android/. Minimum supported OS is Android 8.0 (API 26), required by GeckoView 152. Build and test with JDK 17, Android SDK 36, Android Gradle Plugin 8.9.1 and Gradle 8.11.1:
+The Android code lives under android/. Minimum supported OS is Android 8.0 (API 26), required by GeckoView 152. Build and test with JDK 17, Android SDK 36, Android Gradle Plugin 8.9.1 and Gradle 8.11.1. The app targets Android 16 (API 36), required for new Google Play submissions since August 31, 2026:
 
 ```bash
 gradle -p android testDebugUnitTest assembleDebug
