@@ -181,7 +181,9 @@ class MainActivity : Activity() {
 
     private fun showActiveTab() {
         tabs.forEachIndexed { index, tab ->
-            tab.session.view.visibility = if (index == activeIndex) View.VISIBLE else View.GONE
+            val active = index == activeIndex
+            tab.session.view.visibility = if (active) View.VISIBLE else View.GONE
+            tab.session.setActive(active)
         }
         val tab = activeTab() ?: return
         addressBar.setText(tab.url)
