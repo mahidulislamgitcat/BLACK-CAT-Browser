@@ -44,39 +44,6 @@ class DownloadFileNameTest {
         ))
     }
 
-
-    @Test fun removesControlCharactersFromFilename() {
-        assertEquals("safe_name.txt", DownloadFileName.fromResponse(
-            "https://example.com/file",
-            "attachment; filename=\"safe\r\n_name.txt\"",
-            "text/plain"
-        ))
-    }
-
-    @Test fun fallsBackWhenFilenameContainsOnlyPathSeparators() {
-        assertEquals("download.pdf", DownloadFileName.fromResponse(
-            "https://example.com/download",
-            "attachment; filename=\"../../\"",
-            "application/pdf"
-        ))
-    }
-
-@Test fun removesControlCharactersFromFilename() {
-        assertEquals("safe_name.txt", DownloadFileName.fromResponse(
-            "https://example.com/file",
-            "attachment; filename=\"safe\\r\\n_name.txt\"",
-            "text/plain"
-        ))
-    }
-
-    @Test fun fallsBackWhenFilenameContainsOnlyPathSeparators() {
-        assertEquals("download.pdf", DownloadFileName.fromResponse(
-            "https://example.com/download",
-            "attachment; filename=\"../../\"",
-            "application/pdf"
-        ))
-    }
-
     @Test fun removesControlCharactersFromFilename() {
         assertEquals("safe_name.txt", DownloadFileName.fromResponse(
             "https://example.com/file",
