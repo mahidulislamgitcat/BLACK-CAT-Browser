@@ -2,7 +2,7 @@ name: BLACK CAT Browser — Unified CI
 
 on:
   push:
-    branches: [main, 'fix/**']
+    branches: [main]
     tags: ['v*']
   pull_request:
     branches: [main]
@@ -146,7 +146,7 @@ jobs:
         with:
           node-version: '22'
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+        run: npm install --no-audit --no-fund
       - name: Build Linux AppImage
         if: matrix.command == 'linux'
         run: npm run dist -- --linux AppImage --publish never
