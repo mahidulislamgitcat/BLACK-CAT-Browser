@@ -38,3 +38,6 @@ The Android app uses minSdk 26 (Android 8.0) because GeckoView 152 requires API 
 - Release engineering: tag-triggered Android APK/AAB release builds. Release artifacts are signed only when the four Android signing secrets are configured in GitHub; otherwise builds are explicitly unsigned and are not published as Play Store-ready releases. See [Android release guide](docs/ANDROID_RELEASE.md).
 
 Android uses Kotlin Gradle Plugin 2.3.21 with JVM target 17.
+
+
+Latest verified CI (run 51904877704): Android unit tests and debug APK build passed, and the `black-cat-android-apk` artifact was uploaded. Physical-device testing and signed release configuration remain outstanding. See [Project Status](PROJECT_STATUS.md) and [GitHub Actions](https://github.com/mahidulislamgitcat/BLACK-CAT-Browser/actions/runs/51904877704).
