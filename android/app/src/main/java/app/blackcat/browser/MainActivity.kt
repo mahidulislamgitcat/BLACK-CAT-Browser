@@ -1,234 +1,327 @@
 package app.blackcat.browser
 
 import android.app.Activity
-import android.app.DownloadManager
-import android.content.Context
-import android.net.Uri
 import android.os.Bundle
-import android.os.Environment
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
-import android.webkit.CookieManager
-import android.webkit.DownloadListener
-import android.webkit.WebChromeClient
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Toast
+import app.blackcat.browser.core.BrowserTab
+import app.blackcat.browser.core.OmniboxResolver
+import app.blackcat.browser.core.OmniboxResult
+import app.blackcat.browser.data.BrowserDataStore
+import app.blackcat.browser.engine.BrowserEngineRegistry
+import app.blackcat.browser.engine.EngineCallbacks
+import app.blackcat.browser.engine.GeckoViewEngine
+import app.blackcat.browser.search.SearchProviderRegistry
+import app.blackcat.browser.search.TemplateSearchProvider
 
+/**
+ * Framework One composition root:
+ * UI -> browser core -> engine/search abstractions -> platform adapters.
+ */
 class MainActivity : Activity() {
-    private val pages = mutableListOf<WebView>()
-    private var current = 0
-    private lateinit var address: EditText
-    private lateinit var host: FrameLayout
-    private lateinit var tabsLabel: Button
-    private val prefs by lazy { getSharedPreferences("blackcat", Context.MODE_PRIVATE) }
-    private val home = "https://www.google.com/"
+    private val tabs = mutableListOf<BrowserTab>()
+    private var activeIndex = -1
+    private lateinit var addressBar: EditText
+    private lateinit var pageHost: FrameLayout
+    private lateinit var tabsButton: Button
+    private lateinit var statusButton: Button
+    private lateinit var engineRegistry: BrowserEngineRegistry
+    private lateinit var searchRegistry: SearchProviderRegistry
+    private lateinit var dataStore: BrowserDataStore
+    private val settings by lazy { getSharedPreferences("blackcat_settings", MODE_PRIVATE) }
+    private val homeUrl = "https://www.google.com/"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        CookieManager.getInstance().setAcceptCookie(true)
-        buildChrome()
-        addTab(prefs.getString("last_url", home) ?: home)
+        dataStore = BrowserDataStore(applicationContext)
+        engineRegistry = BrowserEngineRegistry(
+            engines = listOf(GeckoViewEngine()),
+            defaultEngineId = settings.getString("engine_id", "gecko") ?: "gecko"
+        )
+        searchRegistry = SearchProviderRegistry(
+            providers = listOf(
+                TemplateSearchProvider("google", "Google", "https://www.google.com/search?q={query}"),
+                TemplateSearchProvider("duckduckgo", "DuckDuckGo", "https://duckduckgo.com/?q={query}"),
+                TemplateSearchProvider("bing", "Bing", "https://www.bing.com/search?q={query}")
+            ),
+            defaultProviderId = settings.getString("search_provider", "google") ?: "google"
+        )
+        buildBrowserUi()
+        openTab(settings.getString("last_url", homeUrl) ?: homeUrl)
     }
 
-    private fun buildChrome() {
+    private fun buildBrowserUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(0xFF101116.toInt())
         }
-        val bar = LinearLayout(this).apply {
+        val navigation = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(6, 8, 6, 8)
+            setPadding(5, 7, 5, 7)
             setBackgroundColor(0xFF191B23.toInt())
         }
-        fun button(label: String, action: () -> Unit): Button =
+
+        fun actionButton(label: String, action: () -> Unit): Button =
             Button(this).apply {
                 text = label
                 isAllCaps = false
                 textSize = 13f
+                minWidth = 0
+                setPadding(4, 0, 4, 0)
                 setOnClickListener { action() }
             }
-        bar.addView(button("‹") { if (active().canGoBack()) active().goBack() },
-            LinearLayout.LayoutParams(42, 48))
-        bar.addView(button("›") { if (active().canGoForward()) active().goForward() },
-            LinearLayout.LayoutParams(42, 48))
-        bar.addView(button("↻") { active().reload() }, LinearLayout.LayoutParams(42, 48))
-        address = EditText(this).apply {
+
+        navigation.addView(actionButton("‹") { activeTab()?.session?.goBack() },
+            LinearLayout.LayoutParams(40, 48))
+        navigation.addView(actionButton("›") { activeTab()?.session?.goForward() },
+            LinearLayout.LayoutParams(40, 48))
+        navigation.addView(actionButton("↻") { activeTab()?.session?.reload() },
+            LinearLayout.LayoutParams(40, 48))
+
+        addressBar = EditText(this).apply {
             singleLine = true
             textSize = 14f
             hint = "Search or enter website"
             setTextColor(0xFFFFFFFF.toInt())
             setHintTextColor(0xFF9298A8.toInt())
             setBackgroundColor(0xFF252733.toInt())
-            imeOptions = EditorInfo.IME_ACTION_GO
             setPadding(12, 0, 12, 0)
+            imeOptions = EditorInfo.IME_ACTION_GO
             setOnEditorActionListener { _, actionId, _ ->
-                if (actionId == EditorInfo.IME_ACTION_GO) { navigate(text.toString()); true } else false
+                if (actionId == EditorInfo.IME_ACTION_GO ||
+                    actionId == EditorInfo.IME_ACTION_SEARCH) {
+                    navigate(addressBar.text.toString())
+                    true
+                } else false
             }
         }
-        bar.addView(address, LinearLayout.LayoutParams(0, 48, 1f))
-        bar.addView(button("＋") { addTab(home) }, LinearLayout.LayoutParams(44, 48))
-        bar.addView(button("▣") { cycleTab() }, LinearLayout.LayoutParams(44, 48))
-        root.addView(bar)
-        val actions = LinearLayout(this).apply {
+        navigation.addView(addressBar, LinearLayout.LayoutParams(0, 48, 1f))
+        navigation.addView(actionButton("＋") { openTab(homeUrl) },
+            LinearLayout.LayoutParams(42, 48))
+        root.addView(navigation)
+
+        val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
+            gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(0xFF15161D.toInt())
         }
-        tabsLabel = button("Tab 1") { cycleTab() }
-        actions.addView(tabsLabel, LinearLayout.LayoutParams(0, 42, 1f))
-        actions.addView(button("★") { saveBookmark() }, LinearLayout.LayoutParams(54, 42))
-        actions.addView(button("⌂") { navigate(home) }, LinearLayout.LayoutParams(54, 42))
-        actions.addView(button("⋮") { showMenu() }, LinearLayout.LayoutParams(54, 42))
-        root.addView(actions)
-        host = FrameLayout(this).apply {
+        tabsButton = actionButton("Tabs") { showTabs() }
+        controls.addView(tabsButton, LinearLayout.LayoutParams(0, 44, 1f))
+        controls.addView(actionButton("★") { bookmarkCurrentPage() },
+            LinearLayout.LayoutParams(48, 44))
+        controls.addView(actionButton("⌂") { navigate(homeUrl) },
+            LinearLayout.LayoutParams(48, 44))
+        controls.addView(actionButton("⋮") { showBrowserMenu() },
+            LinearLayout.LayoutParams(48, 44))
+        root.addView(controls)
+
+        statusButton = actionButton("BLACK CAT • GeckoView") { showEngineSettings() }
+        statusButton.isClickable = false
+        statusButton.gravity = Gravity.CENTER
+        statusButton.textSize = 11f
+        statusButton.setTextColor(0xFFB9C0D0.toInt())
+        root.addView(statusButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 28
+        ))
+
+        pageHost = FrameLayout(this).apply {
             setBackgroundColor(0xFF101116.toInt())
         }
-        root.addView(host, LinearLayout.LayoutParams(
+        root.addView(pageHost, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ))
         setContentView(root)
     }
 
-    private fun createWebView(): WebView = WebView(this).apply {
-        settings.javaScriptEnabled = true
-        settings.domStorageEnabled = true
-        settings.loadsImagesAutomatically = true
-        settings.useWideViewPort = true
-        settings.loadWithOverviewMode = true
-        settings.setSupportMultipleWindows(false)
-        webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView, url: String) {
-                if (view === active()) {
-                    address.setText(url)
-                    tabsLabel.text = "Tab ${current + 1} / ${pages.size}"
-                    prefs.edit().putString("last_url", url).apply()
-                    val history = prefs.getStringSet("history", emptySet())?.toMutableSet() ?: mutableSetOf()
-                    history.add(url)
-                    prefs.edit().putStringSet("history", history.takeLast(100).toSet()).apply()
+    private fun activeTab(): BrowserTab? = tabs.getOrNull(activeIndex)
+
+    private fun openTab(initialUrl: String = homeUrl) {
+        val engine = engineRegistry.active()
+        lateinit var tab: BrowserTab
+        val session = engine.createSession(this, object : EngineCallbacks {
+            override fun onUrlChanged(url: String) {
+                runOnUiThread {
+                    tab.url = url
+                    if (activeTab()?.id == tab.id) addressBar.setText(url)
+                    dataStore.addHistory(url)
+                    settings.edit().putString("last_url", url).apply()
                 }
             }
-        }
-        webChromeClient = WebChromeClient()
-        setDownloadListener(DownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-            try {
-                val request = DownloadManager.Request(Uri.parse(url))
-                    .setMimeType(mimeType)
-                    .addRequestHeader("User-Agent", userAgent)
-                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,
-                        android.webkit.URLUtil.guessFileName(url, contentDisposition, mimeType))
-                (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
-                Toast.makeText(this@MainActivity, "Download started", Toast.LENGTH_SHORT).show()
-            } catch (_: Exception) {
-                Toast.makeText(this@MainActivity, "Download could not start", Toast.LENGTH_SHORT).show()
+
+            override fun onLoadingChanged(isLoading: Boolean) {
+                runOnUiThread {
+                    if (activeTab()?.id == tab.id) {
+                        statusButton.text = if (isLoading) "Loading • ${engine.displayName}"
+                            else "Ready • ${engine.displayName}"
+                    }
+                }
+            }
+
+            override fun onPageError(message: String) {
+                runOnUiThread { Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show() }
             }
         })
+        tab = BrowserTab(engineId = engine.id, session = session, url = initialUrl)
+        tabs.add(tab)
+        activeIndex = tabs.lastIndex
+        pageHost.addView(session.view, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        showActiveTab()
+        session.loadUrl(initialUrl)
     }
 
-    private fun active(): WebView = pages[current]
-
-    private fun addTab(url: String) {
-        val web = createWebView()
-        pages.add(web)
-        current = pages.lastIndex
-        host.addView(web, LinearLayout.LayoutParams(-1, -1))
-        showCurrent()
-        navigate(url)
-    }
-
-    private fun showCurrent() {
-        pages.forEachIndexed { index, web ->
-            web.visibility = if (index == current) WebView.VISIBLE else WebView.GONE
+    private fun showActiveTab() {
+        tabs.forEachIndexed { index, tab ->
+            tab.session.view.visibility = if (index == activeIndex) View.VISIBLE else View.GONE
         }
-        tabsLabel.text = "Tab ${current + 1} / ${pages.size}"
-        address.setText(active().url ?: "")
-    }
-
-    private fun cycleTab() {
-        if (pages.size < 2) {
-            Toast.makeText(this, "Only one tab is open", Toast.LENGTH_SHORT).show()
-            return
-        }
-        current = (current + 1) % pages.size
-        showCurrent()
+        val tab = activeTab() ?: return
+        addressBar.setText(tab.url)
+        tabsButton.text = "Tab ${activeIndex + 1} / ${tabs.size}"
+        val engineName = engineRegistry.available().firstOrNull { it.id == tab.engineId }?.displayName
+            ?: tab.engineId
+        statusButton.text = "BLACK CAT • $engineName"
     }
 
     private fun navigate(input: String) {
-        val value = input.trim()
-        if (value.isEmpty()) return
-        val target = if (value.matches(Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:.*"))) value
-            else if (value.contains(".") && !value.contains(" "))
-                "https://$value"
-            else "https://www.google.com/search?q=" + Uri.encode(value)
-        if (!target.startsWith("https://") && !target.startsWith("http://")) {
-            Toast.makeText(this, "Only web URLs are supported", Toast.LENGTH_SHORT).show()
-            return
+        when (val result = OmniboxResolver.resolve(input, searchRegistry.active())) {
+            is OmniboxResult.Navigate -> activeTab()?.session?.loadUrl(result.url)
+                ?: openTab(result.url)
+            is OmniboxResult.Search -> activeTab()?.session?.loadUrl(result.url)
+                ?: openTab(result.url)
+            is OmniboxResult.Invalid ->
+                Toast.makeText(this, result.reason, Toast.LENGTH_SHORT).show()
         }
-        active().loadUrl(target)
     }
 
-    private fun saveBookmark() {
-        val url = active().url ?: return
-        val old = prefs.getStringSet("bookmarks", emptySet())?.toMutableSet() ?: mutableSetOf()
-        old.add(url)
-        prefs.edit().putStringSet("bookmarks", old).apply()
+    private fun bookmarkCurrentPage() {
+        val url = activeTab()?.url.orEmpty()
+        if (url.isBlank()) {
+            Toast.makeText(this, "No page to bookmark yet", Toast.LENGTH_SHORT).show()
+            return
+        }
+        dataStore.addBookmark(url)
         Toast.makeText(this, "Bookmark saved", Toast.LENGTH_SHORT).show()
     }
 
-    private fun showMenu() {
-        val items = arrayOf("New tab", "Next tab", "Bookmarks", "History", "Clear browsing data")
+    private fun showTabs() {
+        if (tabs.isEmpty()) return
+        val labels = tabs.mapIndexed { index, tab ->
+            "${if (index == activeIndex) "● " else ""}${tab.title.ifBlank { tab.url.ifBlank { "New tab" } }}"
+        }.toTypedArray()
+        val menuItems = labels.toMutableList().apply { add("＋ New tab") }.toTypedArray()
         android.app.AlertDialog.Builder(this)
-            .setTitle("BLACK CAT")
+            .setTitle("Open tabs")
+            .setItems(menuItems) { _, which ->
+                if (which == tabs.size) openTab(homeUrl) else {
+                    activeIndex = which
+                    showActiveTab()
+                }
+            }
+            .setNegativeButton("Close current tab") { _, _ -> closeCurrentTab() }
+            .show()
+    }
+
+    private fun closeCurrentTab() {
+        if (tabs.isEmpty()) return
+        val removed = tabs.removeAt(activeIndex)
+        pageHost.removeView(removed.session.view)
+        removed.session.destroy()
+        if (tabs.isEmpty()) openTab(homeUrl)
+        else {
+            activeIndex = activeIndex.coerceAtMost(tabs.lastIndex)
+            showActiveTab()
+        }
+    }
+
+    private fun showBrowserMenu() {
+        val items = arrayOf(
+            "New tab", "Tabs", "Bookmarks", "History",
+            "Search engine", "Rendering engine", "Clear history and bookmarks"
+        )
+        android.app.AlertDialog.Builder(this)
+            .setTitle("BLACK CAT Browser")
             .setItems(items) { _, which ->
                 when (which) {
-                    0 -> addTab(home)
-                    1 -> cycleTab()
-                    2 -> showSaved("bookmarks", "Bookmarks")
-                    3 -> showSaved("history", "History")
-                    4 -> clearData()
+                    0 -> openTab(homeUrl)
+                    1 -> showTabs()
+                    2 -> showSavedItems(dataStore.bookmarks(), "Bookmarks")
+                    3 -> showSavedItems(dataStore.history(), "History")
+                    4 -> showSearchSettings()
+                    5 -> showEngineSettings()
+                    6 -> clearBrowserMetadata()
                 }
             }.show()
     }
 
-    private fun showSaved(key: String, title: String) {
-        val values = prefs.getStringSet(key, emptySet())?.toTypedArray() ?: emptyArray()
-        if (values.isEmpty()) {
+    private fun showSavedItems(items: List<String>, title: String) {
+        if (items.isEmpty()) {
             Toast.makeText(this, "No $title yet", Toast.LENGTH_SHORT).show()
             return
         }
-        android.app.AlertDialog.Builder(this).setTitle(title).setItems(values) { _, which ->
-            navigate(values[which])
-        }.setNegativeButton("Close", null).show()
+        android.app.AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(items.toTypedArray()) { _, which -> navigate(items[which]) }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
-    private fun clearData() {
-        prefs.edit().remove("history").remove("bookmarks").remove("last_url").apply()
-        pages.forEach { it.clearCache(true) }
-        CookieManager.getInstance().removeAllCookies(null)
-        CookieManager.getInstance().flush()
-        Toast.makeText(this, "Browsing data cleared", Toast.LENGTH_SHORT).show()
+    private fun showSearchSettings() {
+        val providers = searchRegistry.available()
+        val labels = providers.map { it.displayName }.toTypedArray()
+        val selected = providers.indexOfFirst { it.id == searchRegistry.activeProviderId }.coerceAtLeast(0)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Default search engine")
+            .setSingleChoiceItems(labels, selected) { dialog, which ->
+                val provider = providers[which]
+                searchRegistry.select(provider.id)
+                settings.edit().putString("search_provider", provider.id).apply()
+                dialog.dismiss()
+                Toast.makeText(this, "${provider.displayName} selected", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
+    private fun showEngineSettings() {
+        val engines = engineRegistry.available()
+        val labels = engines.map { "${it.displayName} • Installed" }.toTypedArray()
+        val selected = engines.indexOfFirst { it.id == engineRegistry.activeEngineId }.coerceAtLeast(0)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Rendering engine for new tabs")
+            .setMessage("Framework One uses GeckoView now. Future engine adapters can be registered here without changing browser core.")
+            .setSingleChoiceItems(labels, selected) { dialog, which ->
+                val engine = engines[which]
+                engineRegistry.select(engine.id)
+                settings.edit().putString("engine_id", engine.id).apply()
+                dialog.dismiss()
+                Toast.makeText(this, "${engine.displayName} selected for new tabs", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun clearBrowserMetadata() {
+        dataStore.clearBrowserMetadata()
+        Toast.makeText(this, "History and bookmarks cleared. Website cookies and cache are unchanged.", Toast.LENGTH_LONG).show()
+    }
+
+    @Deprecated("Use system back navigation")
     override fun onBackPressed() {
-        if (active().canGoBack()) active().goBack() else if (pages.size > 1) {
-            val old = pages.removeAt(current)
-            host.removeView(old)
-            old.destroy()
-            current = (current - 1).coerceAtLeast(0)
-            showCurrent()
-        } else super.onBackPressed()
+        activeTab()?.session?.goBack() ?: super.onBackPressed()
     }
 
     override fun onDestroy() {
-        pages.forEach { it.stopLoading(); it.destroy() }
-        pages.clear()
+        tabs.forEach { it.session.stop(); it.session.destroy() }
+        tabs.clear()
         super.onDestroy()
     }
 }
