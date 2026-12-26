@@ -8,13 +8,13 @@ The existing Electron desktop application and cross-platform packaging workflow 
 
 | Phase | Scope | Status |
 |---|---|---|
-| Framework One | Browser foundation, GeckoView adapter, tabs, omnibox and search providers | Source implemented; awaiting confirmed green Android CI |
-| Framework Two | Download save flow, download history, tab titles and filename safety | Source implemented; awaiting Android CI and device validation |
-| Framework Three | Private tabs, tracking protection, permission defaults and browsing-data clearing | Source implemented; awaiting Android CI and device validation |
-| Framework Four | Find-in-page, webpage PDF export and Android print dialog | Source implemented; awaiting Android CI and device validation |
-| Framework Five | Non-private URL-level tab restoration, web-aware back handling and accessibility labels | Source implemented; awaiting Android CI and device validation |
-| Framework Six | Password-encrypted portable backup and safe import/restore | Source implemented; awaiting Android CI and device validation; hosted cloud sync not configured |
-| Release | Tag-based APK/AAB pipeline with optional configured signing | Source implemented; awaiting CI and signing-secret setup |
+| Framework One | Browser foundation, GeckoView adapter, tabs, omnibox and search providers | Source implemented; Android CI build and unit tests passed; physical-device validation pending |
+| Framework Two | Download save flow, download history, tab titles and filename safety | Source implemented; Android CI build and unit tests passed; physical-device validation pending |
+| Framework Three | Private tabs, tracking protection, permission defaults and browsing-data clearing | Source implemented; Android CI build and unit tests passed; physical-device validation pending |
+| Framework Four | Find-in-page, webpage PDF export and Android print dialog | Source implemented; Android CI build and unit tests passed; physical-device validation pending |
+| Framework Five | Non-private URL-level tab restoration, web-aware back handling and accessibility labels | Source implemented; Android CI build and unit tests passed; physical-device validation pending |
+| Framework Six | Password-encrypted portable backup and safe import/restore | Source implemented; Android CI build and unit tests passed; physical-device validation pending; hosted cloud sync not configured |
+| Release | Tag-based APK/AAB pipeline with optional configured signing | Source implemented; debug APK CI passed; signed release still requires signing-secret setup |
 
 ## Framework Three boundaries
 
@@ -74,3 +74,11 @@ A phase is not marked build-verified until the relevant GitHub Actions job succe
 - Without these secrets, CI can produce unsigned release APK/AAB artifacts but must not publish them as store-ready.
 - The repository contains no signing private key. Never commit a keystore or signing password.
 - Play Console publication, app signing enrollment, staged rollout and update delivery are not automated.
+
+
+## Latest verified Android CI
+
+- Workflow run: https://github.com/mahidulislamgitcat/BLACK-CAT-Browser/actions/runs/51904877704
+- Android `testDebugUnitTest` and `assembleDebug`: succeeded; debug APK artifact `black-cat-android-apk` uploaded.
+- The successful build verifies compilation and the current automated unit-test suite; it does not replace physical-device testing or a signed release build.
+- Follow-up fixes included Android EditText single-line setter compatibility, nullable GeckoView callback handling, a `CharArray` test cleanup correction, and correction of the PBKDF2 known-answer test vector.
