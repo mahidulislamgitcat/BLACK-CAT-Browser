@@ -17,6 +17,7 @@ interface BrowserEngineSession {
     fun goForward()
     fun reload()
     fun stop()
+    fun setActive(active: Boolean)
     fun destroy()
 }
 interface EngineCallbacks {
