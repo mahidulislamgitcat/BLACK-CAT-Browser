@@ -31,9 +31,21 @@ private class GeckoViewSession(
     private val geckoView = GeckoView(context)
     private val session = GeckoSession()
     private var lastUrl: String? = null
+    private var backAvailable = false
+    private var forwardAvailable = false
     private var destroyed = false
 
     init {
+        session.navigationDelegate = object : GeckoSession.NavigationDelegate {
+            override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
+                backAvailable = canGoBack
+                callbacks.onNavigationStateChanged(backAvailable, forwardAvailable)
+            }
+            override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) {
+                forwardAvailable = canGoForward
+                callbacks.onNavigationStateChanged(backAvailable, forwardAvailable)
+            }
+        }
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
                 lastUrl = url
@@ -54,6 +66,8 @@ private class GeckoViewSession(
 
     override val view get() = geckoView
     override val currentUrl: String? get() = lastUrl
+    override val canGoBack: Boolean get() = backAvailable
+    override val canGoForward: Boolean get() = forwardAvailable
     override fun loadUrl(url: String) { if (!destroyed) session.loadUri(url) }
     override fun goBack() { if (!destroyed) session.goBack() }
     override fun goForward() { if (!destroyed) session.goForward() }
