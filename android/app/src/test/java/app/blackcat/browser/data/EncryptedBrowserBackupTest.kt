@@ -12,7 +12,7 @@ class EncryptedBrowserBackupTest {
             "salt".toByteArray(),
             iterations = 1
         )
-        val expected = "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17"
+        val expected = "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b"
             .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
         assertArrayEquals(expected, actual)
         actual.fill(0)
