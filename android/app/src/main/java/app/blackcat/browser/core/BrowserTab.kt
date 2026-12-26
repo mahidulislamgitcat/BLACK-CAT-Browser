@@ -8,5 +8,6 @@ data class BrowserTab(
     val engineId: String,
     val session: BrowserEngineSession,
     var title: String = "New tab",
-    var url: String = ""
+    var url: String = "",
+    val isPrivate: Boolean = false
 )

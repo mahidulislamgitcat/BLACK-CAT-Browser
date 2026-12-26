@@ -1,64 +1,161 @@
 package app.blackcat.browser.engine
 
+import android.app.AlertDialog
 import android.content.Context
+import android.net.Uri
 import android.view.ViewGroup
 import app.blackcat.browser.core.DownloadFileName
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.GeckoView
+import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.StorageController
 import org.mozilla.geckoview.WebResponse
 
 /** Gecko owns page rendering; the browser core sees only BrowserEngineSession. */
-class GeckoViewEngine : BrowserEngine {
+class GeckoViewEngine : BrowserEngine, BrowserPrivacyController {
     override val id = "gecko"
     override val displayName = "GeckoView (Mozilla Gecko)"
 
     companion object {
         @Volatile private var sharedRuntime: GeckoRuntime? = null
+
         private fun runtime(context: Context): GeckoRuntime =
             sharedRuntime ?: synchronized(this) {
-                sharedRuntime ?: GeckoRuntime.create(context.applicationContext).also { sharedRuntime = it }
+                sharedRuntime ?: GeckoRuntime.create(context.applicationContext).also {
+                    sharedRuntime = it
+                }
             }
     }
 
-    override fun createSession(context: Context, callbacks: EngineCallbacks): BrowserEngineSession =
-        GeckoViewSession(context, runtime(context), callbacks)
+    override fun createSession(
+        context: Context,
+        callbacks: EngineCallbacks,
+        privateMode: Boolean
+    ): BrowserEngineSession = GeckoViewSession(context, runtime(context), callbacks, privateMode)
+
+    override fun clearAllWebsiteData(context: Context, onComplete: (Boolean) -> Unit) {
+        runCatching {
+            runtime(context).getStorageController()
+                .clearData(StorageController.ClearFlags.ALL)
+                .accept(
+                    { onComplete(true) },
+                    { onComplete(false) }
+                )
+        }.onFailure { onComplete(false) }
+    }
 }
 
 private class GeckoViewSession(
     context: Context,
     runtime: GeckoRuntime,
-    private val callbacks: EngineCallbacks
+    private val callbacks: EngineCallbacks,
+    private val privateMode: Boolean
 ) : BrowserEngineSession {
     private val geckoView = GeckoView(context)
-    private val session = GeckoSession()
+    private val session = GeckoSession(
+        GeckoSessionSettings.Builder()
+            .usePrivateMode(privateMode)
+            .useTrackingProtection(true)
+            .build()
+    )
     private var lastUrl: String? = null
     private var backAvailable = false
     private var forwardAvailable = false
     private var destroyed = false
 
     init {
+        session.permissionDelegate = object : GeckoSession.PermissionDelegate {
+            override fun onAndroidPermissionsRequest(
+                session: GeckoSession,
+                permissions: Array<out String>?,
+                callback: GeckoSession.PermissionDelegate.Callback
+            ) {
+                // Sensitive Android runtime permissions remain blocked until the browser
+                // ships an explicit OS-permission grant/revocation flow.
+                callback.reject()
+            }
+
+            override fun onMediaPermissionRequest(
+                session: GeckoSession,
+                uri: String,
+                video: Array<out GeckoSession.PermissionDelegate.MediaSource>?,
+                audio: Array<out GeckoSession.PermissionDelegate.MediaSource>?,
+                callback: GeckoSession.PermissionDelegate.MediaCallback
+            ) {
+                callback.reject()
+            }
+
+            override fun onContentPermissionRequest(
+                session: GeckoSession,
+                perm: GeckoSession.PermissionDelegate.ContentPermission
+            ): GeckoResult<Int> {
+                if (perm.permission != GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION) {
+                    return GeckoResult.fromValue(
+                        GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
+                    )
+                }
+
+                val origin = runCatching { Uri.parse(perm.uri).host }.getOrNull()
+                    ?: perm.uri
+                val result = GeckoResult<Int>()
+                runCatching {
+                    val dialog = AlertDialog.Builder(context)
+                        .setTitle("Allow notifications?")
+                        .setMessage("$origin wants to show website notifications.")
+                        .setPositiveButton("Allow") { _, _ ->
+                            result.complete(
+                                GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW
+                            )
+                        }
+                        .setNegativeButton("Block") { _, _ ->
+                            result.complete(
+                                GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
+                            )
+                        }
+                        .create()
+                    dialog.setOnCancelListener {
+                        result.complete(
+                            GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
+                        )
+                    }
+                    dialog.setOnShowListener { perm.notifyShown() }
+                    dialog.show()
+                }.onFailure {
+                    result.complete(
+                        GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
+                    )
+                }
+                return result
+            }
+        }
+
         session.navigationDelegate = object : GeckoSession.NavigationDelegate {
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
                 backAvailable = canGoBack
                 callbacks.onNavigationStateChanged(backAvailable, forwardAvailable)
             }
+
             override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) {
                 forwardAvailable = canGoForward
                 callbacks.onNavigationStateChanged(backAvailable, forwardAvailable)
             }
         }
+
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
                 lastUrl = url
                 callbacks.onUrlChanged(url)
                 callbacks.onLoadingChanged(true)
             }
+
             override fun onPageStop(session: GeckoSession, success: Boolean) {
                 callbacks.onLoadingChanged(false)
                 if (!success) callbacks.onPageError("The page could not be loaded.")
             }
         }
+
         session.contentDelegate = object : GeckoSession.ContentDelegate {
             override fun onTitleChange(session: GeckoSession, title: String?) {
                 if (!title.isNullOrBlank()) callbacks.onTitleChanged(title)
@@ -79,9 +176,19 @@ private class GeckoViewSession(
                 val disposition = response.headers.entries
                     .firstOrNull { it.key.equals("content-disposition", ignoreCase = true) }
                     ?.value
-                val fileName = DownloadFileName.fromResponse(response.uri, disposition, contentType)
+                val fileName = DownloadFileName.fromResponse(
+                    response.uri,
+                    disposition,
+                    contentType
+                )
                 callbacks.onDownloadRequested(
-                    BrowserDownloadRequest(response.uri, fileName, contentType, body)
+                    BrowserDownloadRequest(
+                        sourceUrl = response.uri,
+                        suggestedFileName = fileName,
+                        mimeType = contentType,
+                        body = body,
+                        privateMode = privateMode
+                    )
                 )
             }
         }
@@ -89,7 +196,8 @@ private class GeckoViewSession(
         session.open(runtime)
         geckoView.setSession(session)
         geckoView.layoutParams = ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
         )
     }
 
@@ -97,18 +205,20 @@ private class GeckoViewSession(
     override val currentUrl: String? get() = lastUrl
     override val canGoBack: Boolean get() = backAvailable
     override val canGoForward: Boolean get() = forwardAvailable
+
     override fun loadUrl(url: String) { if (!destroyed) session.loadUri(url) }
     override fun goBack() { if (!destroyed) session.goBack() }
     override fun goForward() { if (!destroyed) session.goForward() }
     override fun reload() { if (!destroyed) session.reload() }
     override fun stop() { if (!destroyed) session.stop() }
     override fun setActive(active: Boolean) { if (!destroyed) session.setActive(active) }
+
     override fun destroy() {
         if (destroyed) return
         destroyed = true
         session.close()
     }
-    
+
     companion object {
         private const val DOWNLOAD_READ_TIMEOUT_MS = 10 * 60 * 1000L
     }

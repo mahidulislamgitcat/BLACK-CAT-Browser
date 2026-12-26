@@ -24,3 +24,5 @@ The app currently has basic navigation, in-memory tabs, bookmarks, history, conf
 ## CI
 
 GitHub Actions validates the desktop project, builds desktop artifacts, and runs Android unit tests before uploading the debug APK.
+
+- Framework Three — Security and privacy: private tabs, GeckoView tracking protection, secure default-deny site permissions, notification permission prompts and website-data clearing. See [Framework Three](docs/ANDROID_FRAMEWORK_THREE.md).

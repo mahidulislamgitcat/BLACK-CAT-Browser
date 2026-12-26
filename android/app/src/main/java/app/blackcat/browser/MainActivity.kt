@@ -24,6 +24,7 @@ import java.io.IOException
 import java.util.ArrayDeque
 import java.util.concurrent.Executors
 import app.blackcat.browser.engine.BrowserEngineRegistry
+import app.blackcat.browser.engine.BrowserPrivacyController
 import app.blackcat.browser.engine.EngineCallbacks
 import app.blackcat.browser.engine.GeckoViewEngine
 import app.blackcat.browser.search.SearchProviderRegistry
@@ -156,7 +157,7 @@ class MainActivity : Activity() {
 
     private fun activeTab(): BrowserTab? = tabs.getOrNull(activeIndex)
 
-    private fun openTab(initialUrl: String = homeUrl) {
+    private fun openTab(initialUrl: String = homeUrl, privateMode: Boolean = false) {
         val engine = engineRegistry.active()
         lateinit var tab: BrowserTab
         val session = engine.createSession(this, object : EngineCallbacks {
@@ -164,8 +165,10 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     tab.url = url
                     if (activeTab()?.id == tab.id) addressBar.setText(url)
-                    dataStore.addHistory(url)
-                    settings.edit().putString("last_url", url).apply()
+                    if (!tab.isPrivate) {
+                        dataStore.addHistory(url)
+                        settings.edit().putString("last_url", url).apply()
+                    }
                 }
             }
 
@@ -191,7 +194,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     tab.title = title
                     if (activeTab()?.id == tab.id) {
-                        tabsButton.text = "Tab ${activeIndex + 1} / ${tabs.size} • ${title.take(24)}"
+                        tabsButton.text = "${if (tab.isPrivate) "Private • " else ""}Tab ${activeIndex + 1} / ${tabs.size} • ${title.take(24)}"
                     }
                 }
             }
@@ -203,8 +206,13 @@ class MainActivity : Activity() {
             override fun onPageError(message: String) {
                 runOnUiThread { Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show() }
             }
-        })
-        tab = BrowserTab(engineId = engine.id, session = session, url = initialUrl)
+        }, privateMode = privateMode)
+        tab = BrowserTab(
+            engineId = engine.id,
+            session = session,
+            url = initialUrl,
+            isPrivate = privateMode
+        )
         tabs.add(tab)
         activeIndex = tabs.lastIndex
         pageHost.addView(session.view, FrameLayout.LayoutParams(
@@ -222,7 +230,8 @@ class MainActivity : Activity() {
         }
         val tab = activeTab() ?: return
         addressBar.setText(tab.url)
-        tabsButton.text = "Tab ${activeIndex + 1} / ${tabs.size}"
+        addressBar.hint = if (tab.isPrivate) "Private browsing" else "Search or enter website"
+        tabsButton.text = "${if (tab.isPrivate) "Private • " else ""}Tab ${activeIndex + 1} / ${tabs.size}"
         val engineName = engineRegistry.available().firstOrNull { it.id == tab.engineId }?.displayName
             ?: tab.engineId
         statusButton.text = "BLACK CAT • $engineName"
@@ -242,7 +251,12 @@ class MainActivity : Activity() {
     }
 
     private fun bookmarkCurrentPage() {
-        val url = activeTab()?.url.orEmpty()
+        val currentTab = activeTab()
+        if (currentTab?.isPrivate == true) {
+            Toast.makeText(this, "Bookmarks are disabled in private tabs.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val url = currentTab?.url.orEmpty()
         if (url.isBlank()) {
             Toast.makeText(this, "No page to bookmark yet", Toast.LENGTH_SHORT).show()
             return
@@ -254,7 +268,7 @@ class MainActivity : Activity() {
     private fun showTabs() {
         if (tabs.isEmpty()) return
         val labels = tabs.mapIndexed { index, tab ->
-            "${if (index == activeIndex) "● " else ""}${tab.title.ifBlank { tab.url.ifBlank { "New tab" } }}"
+            "${if (index == activeIndex) "● " else ""}${if (tab.isPrivate) "Private • " else ""}${tab.title.ifBlank { tab.url.ifBlank { "New tab" } }}"
         }.toTypedArray()
         val menuItems = labels.toMutableList().apply { add("＋ New tab") }.toTypedArray()
         android.app.AlertDialog.Builder(this)
@@ -283,21 +297,22 @@ class MainActivity : Activity() {
 
     private fun showBrowserMenu() {
         val items = arrayOf(
-            "New tab", "Tabs", "Bookmarks", "History", "Downloads",
-            "Search engine", "Rendering engine", "Clear history and bookmarks"
+            "New tab", "New private tab", "Tabs", "Bookmarks", "History", "Downloads",
+            "Search engine", "Rendering engine", "Clear all browsing data"
         )
         android.app.AlertDialog.Builder(this)
             .setTitle("BLACK CAT Browser")
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> openTab(homeUrl)
-                    1 -> showTabs()
-                    2 -> showSavedItems(dataStore.bookmarks(), "Bookmarks")
-                    3 -> showSavedItems(dataStore.history(), "History")
-                    4 -> showDownloads()
-                    5 -> showSearchSettings()
-                    6 -> showEngineSettings()
-                    7 -> clearBrowserMetadata()
+                    1 -> openTab(homeUrl, privateMode = true)
+                    2 -> showTabs()
+                    3 -> showSavedItems(dataStore.bookmarks(), "Bookmarks")
+                    4 -> showSavedItems(dataStore.history(), "History")
+                    5 -> showDownloads()
+                    6 -> showSearchSettings()
+                    7 -> showEngineSettings()
+                    8 -> confirmClearAllBrowsingData()
                 }
             }.show()
     }
@@ -418,7 +433,7 @@ class MainActivity : Activity() {
                         target.flush()
                     }
                 }
-                dataStore.addDownload(
+                if (!request.privateMode) dataStore.addDownload(
                     DownloadRecord(
                         sourceUrl = request.sourceUrl,
                         fileName = request.suggestedFileName,
@@ -431,7 +446,11 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     Toast.makeText(
                         this,
-                        "Saved ${request.suggestedFileName} (${formatBytes(copied)}).",
+                        if (request.privateMode) {
+                            "Saved ${request.suggestedFileName}. Private download not added to history."
+                        } else {
+                            "Saved ${request.suggestedFileName} (${formatBytes(copied)})."
+                        },
                         Toast.LENGTH_LONG
                     ).show()
                 }
@@ -489,9 +508,43 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun clearBrowserMetadata() {
-        dataStore.clearBrowserMetadata()
-        Toast.makeText(this, "History and bookmarks cleared. Website cookies and cache are unchanged.", Toast.LENGTH_LONG).show()
+    private fun confirmClearAllBrowsingData() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Clear all browsing data?")
+            .setMessage(
+                "This closes all open tabs and clears browser history, bookmarks, downloads list, " +
+                    "cookies, cache and saved website permissions. Files already saved to your device are not deleted."
+            )
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Clear data") { _, _ -> clearAllBrowsingData() }
+            .show()
+    }
+
+    private fun clearAllBrowsingData() {
+        tabs.forEach { it.session.stop(); it.session.destroy() }
+        tabs.clear()
+        activeIndex = -1
+        pageHost.removeAllViews()
+
+        val privacyController = engineRegistry.available()
+            .firstOrNull { it.id == "gecko" } as? BrowserPrivacyController
+        if (privacyController == null) {
+            openTab(homeUrl)
+            Toast.makeText(this, "This engine does not support full data clearing.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        privacyController.clearAllWebsiteData(applicationContext) { success ->
+            runOnUiThread {
+                if (success) {
+                    dataStore.clearAllBrowserMetadata()
+                    Toast.makeText(this, "Browsing data cleared.", Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(this, "Website data could not be fully cleared.", Toast.LENGTH_LONG).show()
+                }
+                openTab(homeUrl)
+            }
+        }
     }
 
     @Deprecated("Use system back navigation")

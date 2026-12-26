@@ -66,6 +66,15 @@ class BrowserDataStore(context: Context) {
     fun clearBrowserMetadata() {
         prefs.edit().remove(KEY_HISTORY).remove(KEY_BOOKMARKS).apply()
     }
+
+    /** Clear browser-owned browsing metadata, not the actual files saved by the user. */
+    fun clearAllBrowserMetadata() {
+        prefs.edit()
+            .remove(KEY_HISTORY)
+            .remove(KEY_BOOKMARKS)
+            .remove(KEY_DOWNLOADS)
+            .apply()
+    }
     private fun readList(key: String): List<String> =
         prefs.getString(key, "").orEmpty().split("\n").filter { it.isNotBlank() }
 

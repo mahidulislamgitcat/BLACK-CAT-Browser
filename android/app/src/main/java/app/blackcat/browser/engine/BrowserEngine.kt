@@ -8,14 +8,15 @@ import java.io.InputStream
 interface BrowserEngine {
     val id: String
     val displayName: String
-    fun createSession(context: Context, callbacks: EngineCallbacks): BrowserEngineSession
+    fun createSession(context: Context, callbacks: EngineCallbacks, privateMode: Boolean = false): BrowserEngineSession
 }
 /** Engine-neutral one-shot download handoff; the receiver must always close body. */
 data class BrowserDownloadRequest(
     val sourceUrl: String,
     val suggestedFileName: String,
     val mimeType: String,
-    val body: InputStream
+    val body: InputStream,
+    val privateMode: Boolean = false
 )
 
 interface BrowserEngineSession {
