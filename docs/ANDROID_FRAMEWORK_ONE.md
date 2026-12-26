@@ -70,11 +70,11 @@ Only HTTP and HTTPS explicit schemes are accepted by the omnibox. Internal schem
 | Engine registry / extension point | Implemented |
 | Search provider registry | Google, DuckDuckGo and Bing |
 | URL/search classification | Implemented |
-| Tabs | Basic in-memory tabs |
+| Tabs | Basic tab model; Framework Five adds URL/title restoration |
 | History / bookmarks | Browser-owned local metadata |
 | Downloads | Framework Two adds a user-selected save flow and history |
 | Cookies / cache / site storage | Delegated to GeckoView; browser controls not yet implemented |
-| Permission prompts / private profiles | Not yet implemented |
+| Private tabs / default-deny permissions | Framework Three implements Gecko private sessions and deny-by-default permission handling; fine-grained per-site grants remain future work |
 | Passwords / sync / extensions / devtools | Future phases |
 
 ## Build

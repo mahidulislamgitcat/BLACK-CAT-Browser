@@ -19,7 +19,7 @@ The debug APK is generated at android/app/build/outputs/apk/debug/app-debug.apk.
 
 ## Current Android feature boundaries
 
-The app currently has basic navigation, in-memory tabs, bookmarks, history, configurable search provider, and user-selected download saving. Private profiles, permission management, resumable downloads, secure password storage, extensions, sync and complete privacy controls are not yet implemented.
+The app currently has GeckoView navigation, multiple tabs with URL/title restoration, bookmarks, history, Google/DuckDuckGo/Bing search, user-selected downloads, private tabs, tracking protection, default-deny camera/microphone/location permissions, notification prompts, browsing-data clearing, find-in-page, PDF export/printing and password-encrypted portable backup. Full Gecko session-state restoration, per-site permission management, resumable downloads, password vault, extensions and hosted cloud sync remain future work.
 
 ## CI
 

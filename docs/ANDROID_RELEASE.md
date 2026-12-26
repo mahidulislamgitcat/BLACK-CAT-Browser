@@ -36,7 +36,7 @@ All four secrets are required. If any is absent, the workflow deliberately emits
 
 1. Confirm Android CI is green and test the APK on supported physical Android devices.
 2. Configure the four signing secrets.
-3. Create a version tag, for example `v1.5.0`, on the commit intended for release.
+3. Create a version tag, for example `v1.5.1`, on the commit intended for release.
 4. Push the tag.
 5. Review the workflow run and verify the signed APK/AAB before distribution.
 
