@@ -59,6 +59,7 @@ private class GeckoViewSession(
     override fun goForward() { if (!destroyed) session.goForward() }
     override fun reload() { if (!destroyed) session.reload() }
     override fun stop() { if (!destroyed) session.stop() }
+    override fun setActive(active: Boolean) { if (!destroyed) session.setActive(active) }
     override fun destroy() {
         if (destroyed) return
         destroyed = true
