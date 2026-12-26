@@ -12,6 +12,8 @@ interface BrowserEngine {
 interface BrowserEngineSession {
     val view: View
     val currentUrl: String?
+    val canGoBack: Boolean
+    val canGoForward: Boolean
     fun loadUrl(url: String)
     fun goBack()
     fun goForward()
@@ -23,5 +25,6 @@ interface BrowserEngineSession {
 interface EngineCallbacks {
     fun onUrlChanged(url: String)
     fun onLoadingChanged(isLoading: Boolean)
+    fun onNavigationStateChanged(canGoBack: Boolean, canGoForward: Boolean) {}
     fun onPageError(message: String) {}
 }
