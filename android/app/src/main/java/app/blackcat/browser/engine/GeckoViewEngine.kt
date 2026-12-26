@@ -53,7 +53,7 @@ class GeckoViewEngine : BrowserEngine, BrowserPrivacyController {
 
 private class GeckoViewSession(
     private val context: Context,
-    runtime: GeckoRuntime,
+    private val runtime: GeckoRuntime,
     private val callbacks: EngineCallbacks,
     private val privateMode: Boolean
 ) : BrowserEngineSession {
