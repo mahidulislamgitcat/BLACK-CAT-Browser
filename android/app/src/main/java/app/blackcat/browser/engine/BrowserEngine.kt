@@ -19,6 +19,12 @@ data class BrowserDownloadRequest(
     val privateMode: Boolean = false
 )
 
+data class FindInPageResult(
+    val currentMatch: Int,
+    val totalMatches: Int,
+    val found: Boolean
+)
+
 interface BrowserEngineSession {
     val view: View
     val currentUrl: String?
@@ -30,6 +36,16 @@ interface BrowserEngineSession {
     fun reload()
     fun stop()
     fun setActive(active: Boolean)
+    fun findInPage(query: String?, forward: Boolean, callback: (FindInPageResult) -> Unit) {
+        callback(FindInPageResult(0, 0, false))
+    }
+    fun clearFindMatches() {}
+    fun saveAsPdf(callback: (Result<InputStream>) -> Unit) {
+        callback(Result.failure(UnsupportedOperationException("PDF export is not supported by this engine.")))
+    }
+    fun printPage(callback: (Boolean) -> Unit) {
+        callback(false)
+    }
     fun destroy()
 }
 interface EngineCallbacks {

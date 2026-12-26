@@ -21,6 +21,7 @@ import app.blackcat.browser.data.BrowserDataStore
 import app.blackcat.browser.data.DownloadRecord
 import app.blackcat.browser.engine.BrowserDownloadRequest
 import java.io.IOException
+import java.io.InputStream
 import java.util.ArrayDeque
 import java.util.concurrent.Executors
 import app.blackcat.browser.engine.BrowserEngineRegistry
@@ -50,6 +51,7 @@ class MainActivity : Activity() {
     private val homeUrl = "https://www.google.com/"
     private val downloadQueue = ArrayDeque<BrowserDownloadRequest>()
     private var awaitingSaveLocation: BrowserDownloadRequest? = null
+    private var awaitingPdfStream: InputStream? = null
     private val downloadExecutor = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -298,6 +300,7 @@ class MainActivity : Activity() {
     private fun showBrowserMenu() {
         val items = arrayOf(
             "New tab", "New private tab", "Tabs", "Bookmarks", "History", "Downloads",
+            "Find in page", "Save page as PDF", "Print page",
             "Search engine", "Rendering engine", "Clear all browsing data"
         )
         android.app.AlertDialog.Builder(this)
@@ -310,9 +313,12 @@ class MainActivity : Activity() {
                     3 -> showSavedItems(dataStore.bookmarks(), "Bookmarks")
                     4 -> showSavedItems(dataStore.history(), "History")
                     5 -> showDownloads()
-                    6 -> showSearchSettings()
-                    7 -> showEngineSettings()
-                    8 -> confirmClearAllBrowsingData()
+                    6 -> showFindInPage()
+                    7 -> saveCurrentPageAsPdf()
+                    8 -> printCurrentPage()
+                    9 -> showSearchSettings()
+                    10 -> showEngineSettings()
+                    11 -> confirmClearAllBrowsingData()
                 }
             }.show()
     }
@@ -389,6 +395,20 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_SAVE_PDF) {
+            val stream = awaitingPdfStream
+            awaitingPdfStream = null
+            val destination = if (resultCode == RESULT_OK) data?.data else null
+            if (stream == null) {
+                Toast.makeText(this, "PDF export was interrupted.", Toast.LENGTH_SHORT).show()
+            } else if (destination == null) {
+                runCatching { stream.close() }
+                Toast.makeText(this, "PDF save cancelled.", Toast.LENGTH_SHORT).show()
+            } else {
+                copyPdfToUri(stream, destination)
+            }
+            return
+        }
         if (requestCode != REQUEST_SAVE_DOWNLOAD) return
 
         val request = awaitingSaveLocation
@@ -413,6 +433,134 @@ class MainActivity : Activity() {
         }
         copyDownloadToUri(request, destination)
         launchNextDownloadPicker()
+    }
+
+    private fun showFindInPage() {
+        val tab = activeTab() ?: return
+        val input = EditText(this).apply {
+            singleLine = true
+            hint = "Find text on this page"
+            setTextColor(0xFFFFFFFF.toInt())
+            setHintTextColor(0xFF9298A8.toInt())
+        }
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Find in page")
+            .setView(input)
+            .setPositiveButton("Next", null)
+            .setNeutralButton("Previous", null)
+            .setNegativeButton("Close") { _, _ -> tab.session.clearFindMatches() }
+            .create()
+        dialog.setOnShowListener {
+            fun search(forward: Boolean) {
+                val query = input.text.toString().trim()
+                if (query.isEmpty()) {
+                    Toast.makeText(this, "Enter text to find.", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                tab.session.findInPage(query, forward) { result ->
+                    runOnUiThread {
+                        val message = if (!result.found) {
+                            "No match found."
+                        } else if (result.totalMatches > 0) {
+                            "Match ${result.currentMatch} of ${result.totalMatches}"
+                        } else {
+                            "Match found."
+                        }
+                        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener { search(true) }
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL)
+                .setOnClickListener { search(false) }
+        }
+        dialog.setOnCancelListener { tab.session.clearFindMatches() }
+        dialog.show()
+        dialog.window?.setSoftInputMode(
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+        )
+    }
+
+    private fun saveCurrentPageAsPdf() {
+        val tab = activeTab()
+        if (tab == null) {
+            Toast.makeText(this, "No active page to export.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        tab.session.saveAsPdf { result ->
+            runOnUiThread {
+                result.fold(
+                    onSuccess = { stream ->
+                        awaitingPdfStream = stream
+                        val picker = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "application/pdf"
+                            putExtra(Intent.EXTRA_TITLE, "webpage.pdf")
+                        }
+                        try {
+                            startActivityForResult(picker, REQUEST_SAVE_PDF)
+                        } catch (_: ActivityNotFoundException) {
+                            awaitingPdfStream = null
+                            runCatching { stream.close() }
+                            Toast.makeText(this, "No file picker is available.", Toast.LENGTH_LONG).show()
+                        }
+                    },
+                    onFailure = { error ->
+                        Toast.makeText(
+                            this,
+                            "PDF export failed: ${error.localizedMessage ?: "Unable to create PDF."}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                )
+            }
+        }
+    }
+
+    private fun copyPdfToUri(stream: InputStream, destination: Uri) {
+        downloadExecutor.execute {
+            try {
+                val output = contentResolver.openOutputStream(destination)
+                    ?: throw IOException("Could not open the selected PDF destination.")
+                stream.use { input ->
+                    output.use { target ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            target.write(buffer, 0, count)
+                        }
+                        target.flush()
+                    }
+                }
+                runOnUiThread {
+                    Toast.makeText(this, "Webpage PDF saved.", Toast.LENGTH_LONG).show()
+                }
+            } catch (error: Exception) {
+                runCatching { stream.close() }
+                runOnUiThread {
+                    Toast.makeText(
+                        this,
+                        "PDF save failed: ${error.localizedMessage ?: "Unable to save file."}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
+    private fun printCurrentPage() {
+        val tab = activeTab() ?: return
+        tab.session.printPage { started ->
+            runOnUiThread {
+                Toast.makeText(
+                    this,
+                    if (started) "Android print dialog opened." else "Could not start printing.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
     }
 
     private fun copyDownloadToUri(request: BrowserDownloadRequest, destination: Uri) {
@@ -565,12 +713,15 @@ class MainActivity : Activity() {
         downloadQueue.clear()
         awaitingSaveLocation?.let { runCatching { it.body.close() } }
         awaitingSaveLocation = null
+        awaitingPdfStream?.let { runCatching { it.close() } }
+        awaitingPdfStream = null
         downloadExecutor.shutdown()
         super.onDestroy()
     }
 
     companion object {
         private const val REQUEST_SAVE_DOWNLOAD = 7413
+        private const val REQUEST_SAVE_PDF = 7414
         private const val MAX_QUEUED_DOWNLOADS = 5
     }
 }

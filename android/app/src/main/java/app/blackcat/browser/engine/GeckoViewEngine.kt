@@ -1,6 +1,9 @@
 package app.blackcat.browser.engine
 
 import android.app.AlertDialog
+import android.app.Activity
+import android.content.Context
+import android.print.PrintManager
 import android.content.Context
 import android.net.Uri
 import android.view.ViewGroup
@@ -10,8 +13,10 @@ import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.GeckoViewPrintDocumentAdapter
 import org.mozilla.geckoview.StorageController
 import org.mozilla.geckoview.WebResponse
+import java.io.InputStream
 
 /** Gecko owns page rendering; the browser core sees only BrowserEngineSession. */
 class GeckoViewEngine : BrowserEngine, BrowserPrivacyController {
@@ -212,6 +217,72 @@ private class GeckoViewSession(
     override fun reload() { if (!destroyed) session.reload() }
     override fun stop() { if (!destroyed) session.stop() }
     override fun setActive(active: Boolean) { if (!destroyed) session.setActive(active) }
+
+    override fun findInPage(
+        query: String?,
+        forward: Boolean,
+        callback: (FindInPageResult) -> Unit
+    ) {
+        if (destroyed) {
+            callback(FindInPageResult(0, 0, false))
+            return
+        }
+        val flags = if (forward) GeckoSession.FINDER_FIND_FORWARD else 0
+        session.finder.find(query, flags).accept(
+            { result ->
+                callback(FindInPageResult(result.current, result.total, result.found))
+            },
+            {
+                callback(FindInPageResult(0, 0, false))
+            }
+        )
+    }
+
+    override fun clearFindMatches() {
+        if (!destroyed) session.finder.clear()
+    }
+
+    override fun saveAsPdf(callback: (Result<InputStream>) -> Unit) {
+        if (destroyed) {
+            callback(Result.failure(IllegalStateException("The tab is closed.")))
+            return
+        }
+        session.saveAsPdf().accept(
+            { stream -> callback(Result.success(stream)) },
+            { error -> callback(Result.failure(error)) }
+        )
+    }
+
+    override fun printPage(callback: (Boolean) -> Unit) {
+        if (destroyed) {
+            callback(false)
+            return
+        }
+        session.saveAsPdf().accept(
+            { pdfStream ->
+                try {
+                    val manager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+                    if (manager == null) {
+                        pdfStream.close()
+                        callback(false)
+                    } else {
+                        manager.print(
+                            "BLACK CAT Browser page",
+                            GeckoViewPrintDocumentAdapter(pdfStream, context, null),
+                            null
+                        )
+                        callback(true)
+                    }
+                } catch (_: Exception) {
+                    runCatching { pdfStream.close() }
+                    callback(false)
+                }
+            },
+            {
+                callback(false)
+            }
+        )
+    }
 
     override fun destroy() {
         if (destroyed) return
