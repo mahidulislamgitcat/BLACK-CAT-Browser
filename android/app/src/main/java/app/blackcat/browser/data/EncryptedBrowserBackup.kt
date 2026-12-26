@@ -2,12 +2,12 @@ package app.blackcat.browser.data
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.CharBuffer
 import java.security.SecureRandom
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
-import javax.crypto.SecretKeyFactory
+import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /** Password-based portable AES-256-GCM backup envelope. */
@@ -71,21 +71,67 @@ object EncryptedBrowserBackup {
             cipher.doFinal(cipherText)
         } catch (error: AEADBadTagException) {
             throw SecurityException("Incorrect passphrase or damaged backup file.", error)
+        } finally {
+            salt.fill(0)
+            nonce.fill(0)
+            header.fill(0)
+            cipherText.fill(0)
         }
     }
 
-    private fun deriveKey(passphrase: CharArray, salt: ByteArray, iterations: Int): SecretKeySpec {
-        val spec = PBEKeySpec(passphrase, salt, iterations, KEY_BITS)
+    private fun deriveKey(
+        passphrase: CharArray,
+        salt: ByteArray,
+        iterations: Int
+    ): SecretKeySpec {
+        val raw = deriveKeyBytes(passphrase, salt, iterations)
         return try {
-            val raw = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-                .generateSecret(spec).encoded
-            try {
-                SecretKeySpec(raw, "AES")
-            } finally {
-                raw.fill(0)
-            }
+            SecretKeySpec(raw, "AES")
         } finally {
-            spec.clearPassword()
+            raw.fill(0)
+        }
+    }
+
+    /**
+     * PBKDF2-HMAC-SHA256 implemented with Android's HmacSHA256 primitive.
+     * This keeps the same KDF available on API 23-25, where the named
+     * PBKDF2WithHmacSHA256 SecretKeyFactory is not provided by Android.
+     */
+    internal fun deriveKeyBytes(
+        passphrase: CharArray,
+        salt: ByteArray,
+        iterations: Int
+    ): ByteArray {
+        require(iterations > 0) { "PBKDF2 iteration count must be positive." }
+        val encodedPassword = Charsets.UTF_8.encode(CharBuffer.wrap(passphrase))
+        val passwordBytes = ByteArray(encodedPassword.remaining())
+        encodedPassword.get(passwordBytes)
+        if (encodedPassword.hasArray()) encodedPassword.array().fill(0)
+
+        val block = ByteArray(salt.size + 4)
+        salt.copyInto(block)
+        block[block.lastIndex] = 1 // INT_32_BE(1), first PBKDF2 block.
+
+        var currentU = ByteArray(0)
+        try {
+            val mac = Mac.getInstance("HmacSHA256")
+            mac.init(SecretKeySpec(passwordBytes, "HmacSHA256"))
+            currentU = mac.doFinal(block)
+            val derived = currentU.copyOf(KEY_BITS / 8)
+
+            repeat(iterations - 1) {
+                val previousU = currentU
+                currentU = mac.doFinal(previousU)
+                previousU.fill(0)
+                for (index in derived.indices) {
+                    derived[index] = (derived[index].toInt() xor currentU[index].toInt()).toByte()
+                }
+            }
+            return derived
+        } finally {
+            passwordBytes.fill(0)
+            block.fill(0)
+            currentU.fill(0)
         }
     }
 }
