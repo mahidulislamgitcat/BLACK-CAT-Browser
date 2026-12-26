@@ -57,7 +57,11 @@ The existing Electron desktop application and cross-platform packaging workflow 
 
 ## Current Android toolchain
 
-GeckoView 162 currently requires compileSdk 37. The project uses Android Gradle Plugin 9.1.1, its built-in Kotlin support and Gradle 9.3.1. The Android CI run is required to verify this toolchain and application source together.
+GeckoView 152.0.20260621191700 is pinned to the API-36-compatible dependency set. The project uses Android Gradle Plugin 8.9.1, Kotlin Gradle Plugin 2.0.21 and Gradle 8.11.1. The Android CI run is required to verify this toolchain and application source together.
+
+## Desktop build policy
+
+Linux CI packages the AppImage target only; the `.deb` target is not built until a real maintainer contact is configured. Windows and macOS continue to use the project packaging configuration.
 
 ## Verification policy
 

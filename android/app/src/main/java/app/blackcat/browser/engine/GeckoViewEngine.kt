@@ -1,11 +1,9 @@
 package app.blackcat.browser.engine
 
 import android.app.AlertDialog
-import android.app.Activity
-import android.content.Context
-import android.print.PrintManager
 import android.content.Context
 import android.net.Uri
+import android.print.PrintManager
 import android.view.ViewGroup
 import app.blackcat.browser.core.DownloadFileName
 import org.mozilla.geckoview.GeckoRuntime
@@ -13,7 +11,6 @@ import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.GeckoResult
-import org.mozilla.geckoview.GeckoViewPrintDocumentAdapter
 import org.mozilla.geckoview.StorageController
 import org.mozilla.geckoview.WebResponse
 import java.io.InputStream
@@ -38,7 +35,8 @@ class GeckoViewEngine : BrowserEngine, BrowserPrivacyController {
         context: Context,
         callbacks: EngineCallbacks,
         privateMode: Boolean
-    ): BrowserEngineSession = GeckoViewSession(context, runtime(context), callbacks, privateMode)
+    ): BrowserEngineSession =
+        GeckoViewSession(context, runtime(context), callbacks, privateMode)
 
     override fun clearAllWebsiteData(context: Context, onComplete: (Boolean) -> Unit) {
         runCatching {
@@ -53,7 +51,7 @@ class GeckoViewEngine : BrowserEngine, BrowserPrivacyController {
 }
 
 private class GeckoViewSession(
-    context: Context,
+    private val context: Context,
     runtime: GeckoRuntime,
     private val callbacks: EngineCallbacks,
     private val privateMode: Boolean
@@ -77,8 +75,6 @@ private class GeckoViewSession(
                 permissions: Array<out String>?,
                 callback: GeckoSession.PermissionDelegate.Callback
             ) {
-                // Sensitive Android runtime permissions remain blocked until the browser
-                // ships an explicit OS-permission grant/revocation flow.
                 callback.reject()
             }
 
@@ -102,8 +98,7 @@ private class GeckoViewSession(
                     )
                 }
 
-                val origin = runCatching { Uri.parse(perm.uri).host }.getOrNull()
-                    ?: perm.uri
+                val origin = runCatching { Uri.parse(perm.uri).host }.getOrNull() ?: perm.uri
                 val result = GeckoResult<Int>()
                 runCatching {
                     val dialog = AlertDialog.Builder(context)
@@ -232,9 +227,7 @@ private class GeckoViewSession(
             { result ->
                 callback(FindInPageResult(result.current, result.total, result.found))
             },
-            {
-                callback(FindInPageResult(0, 0, false))
-            }
+            { callback(FindInPageResult(0, 0, false)) }
         )
     }
 
@@ -260,27 +253,32 @@ private class GeckoViewSession(
         }
         session.saveAsPdf().accept(
             { pdfStream ->
-                try {
-                    val manager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
-                    if (manager == null) {
-                        pdfStream.close()
-                        callback(false)
-                    } else {
-                        manager.print(
-                            "BLACK CAT Browser page",
-                            GeckoViewPrintDocumentAdapter(pdfStream, context, null),
-                            null
-                        )
-                        callback(true)
-                    }
-                } catch (_: Exception) {
-                    runCatching { pdfStream.close() }
+                val pdfBytes = runCatching { pdfStream.use { it.readBytes() } }.getOrNull()
+                if (pdfBytes == null) {
                     callback(false)
+                } else {
+                    geckoView.post {
+                        try {
+                            val manager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+                            if (manager == null) {
+                                pdfBytes.fill(0)
+                                callback(false)
+                            } else {
+                                manager.print(
+                                    "BLACK CAT Browser page",
+                                    PdfStreamPrintAdapter("black-cat-page.pdf", pdfBytes),
+                                    null
+                                )
+                                callback(true)
+                            }
+                        } catch (_: Exception) {
+                            pdfBytes.fill(0)
+                            callback(false)
+                        }
+                    }
                 }
             },
-            {
-                callback(false)
-            }
+            { callback(false) }
         )
     }
 

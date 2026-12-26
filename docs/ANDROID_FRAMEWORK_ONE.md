@@ -79,7 +79,7 @@ Only HTTP and HTTPS explicit schemes are accepted by the omnibox. Internal schem
 
 ## Build
 
-Requires JDK 17, Android SDK 37, Android Gradle Plugin 9.1.1 and Gradle 9.3.1. GeckoView is resolved from Mozilla's Maven repository.
+Requires JDK 17, Android SDK 36, Android Gradle Plugin 8.9.1, Kotlin Gradle Plugin 2.0.21 and Gradle 8.11.1. GeckoView is resolved from Mozilla's Maven repository.
 
 ```bash
 gradle -p android testDebugUnitTest assembleDebug

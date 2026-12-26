@@ -34,7 +34,12 @@ jobs:
         with:
           node-version: 22
       - run: npm install
-      - run: npm run dist
+      - name: Build desktop packages (Windows and macOS)
+        if: runner.os != 'Linux'
+        run: npm run dist
+      - name: Build Linux AppImage
+        if: runner.os == 'Linux'
+        run: npm run dist -- --linux AppImage
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
@@ -55,10 +60,10 @@ jobs:
         with:
           packages: 'platform-tools'
       - name: Install Android SDK
-        run: sdkmanager "platforms;android-37" "build-tools;37.0.0"
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '9.3.1'
+          gradle-version: '8.11.1'
       - name: Build debug APK
         run: gradle -p android testDebugUnitTest assembleDebug
       - name: Upload Android APK

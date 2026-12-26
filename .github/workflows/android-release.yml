@@ -26,11 +26,11 @@ jobs:
           packages: 'platform-tools'
 
       - name: Install Android SDK 36
-        run: sdkmanager "platforms;android-37" "build-tools;37.0.0"
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '9.3.1'
+          gradle-version: '8.11.1'
 
       - name: Configure release signing (optional)
         id: signing
