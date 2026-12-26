@@ -8,13 +8,13 @@ The existing Electron desktop application and cross-platform packaging workflow 
 
 | Phase | Scope | Status |
 |---|---|---|
-| Framework One | Browser foundation, GeckoView adapter, tabs, omnibox and search providers | Source implemented; Android CI build and unit tests passed; physical-device validation pending |
-| Framework Two | Download save flow, download history, tab titles and filename safety | Source implemented; Android CI build and unit tests passed; physical-device validation pending |
-| Framework Three | Private tabs, tracking protection, permission defaults and browsing-data clearing | Source implemented; Android CI build and unit tests passed; physical-device validation pending |
-| Framework Four | Find-in-page, webpage PDF export and Android print dialog | Source implemented; Android CI build and unit tests passed; physical-device validation pending |
-| Framework Five | Non-private URL-level tab restoration, web-aware back handling and accessibility labels | Source implemented; Android CI build and unit tests passed; physical-device validation pending |
-| Framework Six | Password-encrypted portable backup and safe import/restore | Source implemented; Android CI build and unit tests passed; physical-device validation pending; hosted cloud sync not configured |
-| Release | Tag-based APK/AAB pipeline with optional configured signing | Source implemented; debug APK CI passed; signed release still requires signing-secret setup |
+| Framework One | Browser foundation, GeckoView adapter, tabs, omnibox and search providers | Source implemented; emulator instrumentation/build verification pending; physical-device validation pending |
+| Framework Two | Download save flow, download history, tab titles and filename safety | Source implemented; emulator instrumentation/build verification pending; physical-device validation pending |
+| Framework Three | Private tabs, tracking protection, permission defaults and browsing-data clearing | Source implemented; emulator instrumentation/build verification pending; physical-device validation pending |
+| Framework Four | Find-in-page, webpage PDF export and Android print dialog | Source implemented; emulator instrumentation/build verification pending; physical-device validation pending |
+| Framework Five | Non-private URL-level tab restoration, web-aware back handling and accessibility labels | Source implemented; emulator instrumentation/build verification pending; physical-device validation pending |
+| Framework Six | Password-encrypted portable backup and safe import/restore | Source implemented; emulator instrumentation/build verification pending; physical-device validation pending; hosted cloud sync not configured |
+| Release | Tag-based APK/AAB pipeline with optional configured signing | Source implemented; emulator verification pending; signed release still requires signing-secret setup |
 
 ## Framework Three boundaries
 
@@ -76,9 +76,11 @@ A phase is not marked build-verified until the relevant GitHub Actions job succe
 - Play Console publication, app signing enrollment, staged rollout and update delivery are not automated.
 
 
-## Latest verified Android CI
+## Verification status (2026-12-26)
 
-- Workflow run: https://github.com/mahidulislamgitcat/BLACK-CAT-Browser/actions/runs/51904877704
-- Android `testDebugUnitTest` and `assembleDebug`: succeeded; debug APK artifact `black-cat-android-apk` uploaded.
-- The successful build verifies compilation and the current automated unit-test suite; it does not replace physical-device testing or a signed release build.
-- Follow-up fixes included Android EditText single-line setter compatibility, nullable GeckoView callback handling, a `CharArray` test cleanup correction, and correction of the PBKDF2 known-answer test vector.
+- The previous Android CI attempt did not reach app installation or launch. Its Android Emulator step failed because the hosted Linux runner lacked hardware acceleration and the bundled emulator rejected software CPU emulation.
+- This infrastructure failure is not evidence that the Android application itself crashed. The new Android smoke-test job uses Linux TCG software CPU emulation explicitly through ANDROID_I_WANT_MY_TCG=yes, rather than relying on unavailable hardware acceleration. This can be slower, so the emulator boot allowance is increased.
+- Android validation is complete only when the unit tests, connected instrumentation tests, debug APK, release APK/AAB builds, and artifact upload all succeed.
+- Startup instrumentation checks fresh Activity launch, GeckoView attachment, and Activity recreation. It does not replace testing on the target physical phone.
+- Physical-device validation and release signing still require a real Android handset and the repository signing secrets.
+- See [Testing Workflow](docs/TESTING_WORKFLOW.md) and [GitHub Actions](https://github.com/mahidulislamgitcat/BLACK-CAT-Browser/actions).

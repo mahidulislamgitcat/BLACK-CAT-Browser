@@ -40,4 +40,21 @@ class OmniboxResolverTest {
     @Test fun fileSchemeIsRejected() {
         assertTrue(OmniboxResolver.resolve("file:///etc/passwd", google) is OmniboxResult.Invalid)
     }
+
+    @Test fun malformedHttpAddressesAreRejected() {
+        assertTrue(OmniboxResolver.resolve("https://", google) is OmniboxResult.Invalid)
+        assertTrue(OmniboxResolver.resolve("http://user:password@example.com", google) is OmniboxResult.Invalid)
+        assertTrue(OmniboxResolver.resolve("https://example.com:99999", google) is OmniboxResult.Invalid)
+    }
+
+    @Test fun localAndIpv4HostsAreRecognized() {
+        assertEquals(
+            OmniboxResult.Navigate("https://localhost:8080"),
+            OmniboxResolver.resolve("localhost:8080", google)
+        )
+        assertEquals(
+            OmniboxResult.Navigate("https://192.168.1.20"),
+            OmniboxResolver.resolve("192.168.1.20", google)
+        )
+    }
 }
