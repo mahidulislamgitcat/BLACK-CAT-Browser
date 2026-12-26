@@ -7,7 +7,7 @@ def geckoViewVersion = '162.0.20261218144139'
 
 android {
     namespace 'app.blackcat.browser'
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
         applicationId 'app.blackcat.browser'
