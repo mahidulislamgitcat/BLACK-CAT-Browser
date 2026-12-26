@@ -1,0 +1,26 @@
+package app.blackcat.browser.engine
+
+import android.content.Context
+import android.view.View
+
+/** Browser core depends on this contract, never on an engine's concrete API. */
+interface BrowserEngine {
+    val id: String
+    val displayName: String
+    fun createSession(context: Context, callbacks: EngineCallbacks): BrowserEngineSession
+}
+interface BrowserEngineSession {
+    val view: View
+    val currentUrl: String?
+    fun loadUrl(url: String)
+    fun goBack()
+    fun goForward()
+    fun reload()
+    fun stop()
+    fun destroy()
+}
+interface EngineCallbacks {
+    fun onUrlChanged(url: String)
+    fun onLoadingChanged(isLoading: Boolean)
+    fun onPageError(message: String) {}
+}
