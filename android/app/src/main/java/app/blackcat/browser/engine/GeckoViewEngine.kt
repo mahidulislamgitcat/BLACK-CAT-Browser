@@ -14,6 +14,7 @@ import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.StorageController
 import org.mozilla.geckoview.WebResponse
 import java.io.InputStream
+import java.io.IOException
 
 /** Gecko owns page rendering; the browser core sees only BrowserEngineSession. */
 class GeckoViewEngine : BrowserEngine, BrowserPrivacyController {
@@ -120,7 +121,6 @@ private class GeckoViewSession(
                             GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
                         )
                     }
-                    dialog.setOnShowListener { perm.notifyShown() }
                     dialog.show()
                 }.onFailure {
                     result.complete(
@@ -225,7 +225,7 @@ private class GeckoViewSession(
         val flags = if (forward) GeckoSession.FINDER_FIND_FORWARD else 0
         session.finder.find(query, flags).accept(
             { result ->
-                callback(FindInPageResult(result.current, result.total, result.found))
+                callback(FindInPageResult(result?.current ?: 0, result?.total ?: 0, result?.found ?: false))
             },
             { callback(FindInPageResult(0, 0, false)) }
         )
@@ -241,8 +241,11 @@ private class GeckoViewSession(
             return
         }
         session.saveAsPdf().accept(
-            { stream -> callback(Result.success(stream)) },
-            { error -> callback(Result.failure(error)) }
+            { stream ->
+                if (stream != null) callback(Result.success(stream))
+                else callback(Result.failure(IOException("GeckoView returned an empty PDF stream.")))
+            },
+            { error -> callback(Result.failure(error ?: IOException("PDF export failed."))) }
         )
     }
 
@@ -253,7 +256,7 @@ private class GeckoViewSession(
         }
         session.saveAsPdf().accept(
             { pdfStream ->
-                val pdfBytes = runCatching { pdfStream.use { it.readBytes() } }.getOrNull()
+                val pdfBytes = pdfStream?.let { stream -> runCatching { stream.use { it.readBytes() } }.getOrNull() }
                 if (pdfBytes == null) {
                     callback(false)
                 } else {
@@ -288,7 +291,7 @@ private class GeckoViewSession(
             return
         }
         session.processBackPressed().accept(
-            { handled -> callback(handled) },
+            { handled -> callback(handled ?: false) },
             { callback(false) }
         )
     }
