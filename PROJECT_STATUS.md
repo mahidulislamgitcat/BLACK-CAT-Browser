@@ -44,7 +44,7 @@ Android uses JDK 17, Android Gradle Plugin 8.9.1, Kotlin Gradle Plugin 2.3.21, G
 
 Release APKs enable R8 and resource shrinking and are split into ARM64-v8a and armeabi-v7a builds. No universal APK is included in the release artifact. The AAB is generated for Play delivery. GeckoView's native engine remains a significant unavoidable part of the package; actual APK sizes must be measured from the completed CI artifact rather than estimated.
 
-The Android CI artifact contains optimized release APKs, AAB and signing-status text. Unit/instrumentation reports are uploaded separately. Debug APKs are not included in the release artifact.
+Android CI publishes separate black-cat-android-apks and black-cat-android-aab artifacts. This lets users download only installable APKs without the larger AAB. Unit/instrumentation reports are separate, and debug APKs are omitted.
 
 Signed release publication requires repository secrets:
 - ANDROID_KEYSTORE_BASE64
