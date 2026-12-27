@@ -1,86 +1,61 @@
 # BLACK CAT Browser — Project Status
 
-## Desktop
+## Current architecture
 
-The existing Electron desktop application and cross-platform packaging workflow are maintained in the root project. Desktop runtime and installer validation remain separate from Android validation.
-
-## Android roadmap
-
-| Phase | Scope | Status |
+| Platform | Browser engine | UI / integration |
 |---|---|---|
-| Framework One | Browser foundation, GeckoView adapter, tabs, omnibox and search providers | Source implemented; emulator instrumentation/build verification pending; physical-device validation pending |
-| Framework Two | Download save flow, download history, tab titles and filename safety | Source implemented; emulator instrumentation/build verification pending; physical-device validation pending |
-| Framework Three | Private tabs, tracking protection, permission defaults and browsing-data clearing | Source implemented; emulator instrumentation/build verification pending; physical-device validation pending |
-| Framework Four | Find-in-page, webpage PDF export and Android print dialog | Source implemented; emulator instrumentation/build verification pending; physical-device validation pending |
-| Framework Five | Non-private URL-level tab restoration, web-aware back handling and accessibility labels | Source implemented; emulator instrumentation/build verification pending; physical-device validation pending |
-| Framework Six | Password-encrypted portable backup and safe import/restore | Source implemented; emulator instrumentation/build verification pending; physical-device validation pending; hosted cloud sync not configured |
-| Release | Tag-based APK/AAB pipeline with optional configured signing | Source implemented; emulator verification pending; signed release still requires signing-secret setup |
+| Desktop | Chromium bundled with Electron | Electron main process + sandboxed WebContentsView tabs |
+| Android | GeckoView 152 (Mozilla Gecko) | Kotlin browser UI + engine-neutral session interface |
 
-## Framework Three boundaries
+The Android engine adapter is intentionally not a WebView wrapper. GeckoView is the full browser engine used by Firefox for Android and Firefox Focus; it bundles the engine, which increases APK size but avoids depending on the device's independently updated WebView provider.
 
-- Private tabs use GeckoSession private mode; private page visits and private download records are not written to browser history.
-- Tracking protection is enabled on each Gecko session.
-- Website notification permission is requested with a site-specific prompt; camera, microphone, geolocation and other Android runtime permissions are denied by default until an explicit OS permission flow is implemented.
-- Clear all browsing data closes active tabs before asking GeckoView to clear its runtime data. It removes browser history, bookmarks and download-list metadata but does not delete files that the user saved to device storage.
-- Per-site permission revocation UI and fine-grained runtime permission grants remain future work.
+## Android implementation status
 
-## Framework Six boundaries
+| Area | Implemented | Remaining work |
+|---|---|---|
+| Browser foundation | GeckoView navigation, tabs, omnibox, search-provider registry | Physical-device and lifecycle stress testing |
+| Everyday browser | Tab titles, SAF downloads, download history, filename sanitization | Resume/retry, progress notifications, malware scanning |
+| Privacy | Private sessions, tracking protection, default-deny Android/media permissions, notification prompt, website-data clearing | Per-site permission management and a full privacy audit |
+| Page tools | Find-in-page, PDF export, Android print dialog | Dedicated reader mode and PDF annotation |
+| Recovery/accessibility | URL/title tab snapshots, selected-tab restore, web-aware back handling, control descriptions | Full Gecko SessionState and TalkBack audit |
+| Portable backup | Password-based PBKDF2-HMAC-SHA256 + AES-256-GCM export/import | Backup format migration/version compatibility tests |
+| Release | APK/AAB build, optional signing and tag-based publishing | Configure signing secrets and validate on physical devices |
 
-- Export/import uses a portable password-derived AES-256-GCM format with PBKDF2-HMAC-SHA256 key derivation.
-- The archive contains only normal history, bookmarks, open-tab URLs/titles and the selected search provider.
-- Private tabs, cookies, passwords, downloaded file contents and local document URIs are excluded.
-- Import validates the format, size and HTTP/HTTPS URL set before replacing browser metadata.
-- This is an encrypted file backup that can be copied between devices; there is no account server or live cloud sync endpoint configured.
+### Android privacy boundaries
 
-## Framework Five boundaries
+- Private tab URLs are not written to history or persisted open-tab snapshots.
+- Private tabs are not included in encrypted backups.
+- Downloaded file contents are written only after the user selects a destination through Android's Storage Access Framework.
+- Clearing browsing data closes open tabs and asks GeckoView to clear its website storage; it also clears browser-owned history, bookmarks, download metadata and tab snapshots. It does not delete files the user previously saved to device storage.
+- Camera, microphone and geolocation requests are denied by default. Notification permission requests show a site-specific allow/block prompt.
 
-- Up to 20 non-private tabs are stored as URL/title snapshots and restored when the app starts.
-- Private tabs and their URLs are excluded from the restore snapshot.
-- Full Gecko SessionState restoration (back/forward list, scroll position, form values and zoom) is not implemented.
-- Web content receives the first opportunity to handle Android back navigation before the browser navigates backward or closes a tab.
-- Navigation and toolbar controls have descriptive accessibility labels. A full TalkBack audit is still required.
+## Desktop security and reliability
 
-## Framework Four boundaries
+- Remote websites run in separate WebContentsView instances with sandboxing, context isolation and Node integration disabled.
+- The local browser UI has a restrictive Content Security Policy and the top-level window is locked to its local renderer.
+- Main-process IPC now validates that requests come from the trusted local main frame.
+- Web-content permission requests are denied until the product has a per-site permission UI.
+- Web-tab navigation is restricted to HTTP/HTTPS; unexpected window creation is denied and safe HTTP/HTTPS popups become tabs.
+- Persistent history/bookmarks/download metadata is stored in the Electron user-data directory. The app does not currently provide encrypted desktop profile storage.
 
-- Find-in-page is delegated to GeckoView SessionFinder.
-- Page export uses GeckoSession.saveAsPdf and saves through Android's document picker.
-- Printing uses the PDF generated by GeckoView and Android's PrintManager.
-- PDFs opened in the browser use GeckoView's built-in PDF viewer support.
-- A separate reader-mode UI, media download/playlist manager and in-browser PDF annotations are not implemented.
+## Build and release
 
-## Framework Two boundaries
+Android uses JDK 17, Android Gradle Plugin 8.9.1, Kotlin Gradle Plugin 2.3.21, Gradle 8.13, compile/target SDK 36 and minSdk 26.
 
-- Downloads use Android's Storage Access Framework; the user chooses the target location.
-- No broad shared-storage permission is requested.
-- Downloads do not yet support resume, retries, notifications or malware scanning.
-- Private browsing and fine-grained site permissions are not implemented yet.
+Release APKs enable R8 and resource shrinking and are split into ARM64-v8a and armeabi-v7a builds. No universal APK is included in the release artifact. The AAB is generated for Play delivery. GeckoView's native engine remains a significant unavoidable part of the package; actual APK sizes must be measured from the completed CI artifact rather than estimated.
 
-## Current Android toolchain
+The Android CI artifact contains optimized release APKs, AAB and signing-status text. Unit/instrumentation reports are uploaded separately. Debug APKs are not included in the release artifact.
 
-GeckoView 152.0.20260621191700 is pinned to the API-36-compatible dependency set and requires minSdk 26 (Android 8.0). The app targets API 36 and applies system-bar insets for Android 15/16 edge-to-edge enforcement. The project uses Android Gradle Plugin 8.9.1, Kotlin Gradle Plugin 2.3.21 and Gradle 8.11.1. The Android CI run is required to verify this toolchain and application source together.
+Signed release publication requires repository secrets:
+- ANDROID_KEYSTORE_BASE64
+- ANDROID_KEYSTORE_PASSWORD
+- ANDROID_KEY_ALIAS
+- ANDROID_KEY_PASSWORD
 
-## Desktop build policy
-
-Linux CI packages the AppImage target only; the `.deb` target is not built until a real maintainer contact is configured. Windows and macOS continue to use the project packaging configuration.
+Never commit a keystore or signing password. Unsigned artifacts are not Play Store-ready.
 
 ## Verification policy
 
-A phase is not marked build-verified until the relevant GitHub Actions job succeeds. A debug APK is not called installable until the workflow produces and uploads the APK artifact. Device-specific behavior still requires physical Android testing.
+A workflow is considered verified only after the relevant job finishes successfully. Android validation requires JVM tests, connected emulator instrumentation, release APK/AAB build and artifact upload. Desktop validation requires syntax/unit tests plus platform package builds. Emulator success does not replace physical-device testing, particularly for Android OEM behavior, real downloads, permissions, memory pressure and lifecycle events.
 
-## Release boundaries
-
-- A release tag triggers Android unit tests and APK/AAB packaging.
-- Signed builds require repository secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD.
-- Without these secrets, CI can produce unsigned release APK/AAB artifacts but must not publish them as store-ready.
-- The repository contains no signing private key. Never commit a keystore or signing password.
-- Play Console publication, app signing enrollment, staged rollout and update delivery are not automated.
-
-
-## Verification status (2026-12-26)
-
-- The previous Android CI attempt did not reach app installation or launch. Its Android Emulator step failed because the hosted Linux runner lacked hardware acceleration and the bundled emulator rejected software CPU emulation.
-- This infrastructure failure is not evidence that the Android application itself crashed. The new Android smoke-test job uses Linux TCG software CPU emulation explicitly through ANDROID_I_WANT_MY_TCG=yes, rather than relying on unavailable hardware acceleration. This can be slower, so the emulator boot allowance is increased.
-- Android validation is complete only when the unit tests, connected instrumentation tests, debug APK, release APK/AAB builds, and artifact upload all succeed.
-- Startup instrumentation checks fresh Activity launch, GeckoView attachment, and Activity recreation. It does not replace testing on the target physical phone.
-- Physical-device validation and release signing still require a real Android handset and the repository signing secrets.
-- See [Testing Workflow](docs/TESTING_WORKFLOW.md) and [GitHub Actions](https://github.com/mahidulislamgitcat/BLACK-CAT-Browser/actions).
+See [Testing workflow](docs/TESTING_WORKFLOW.md) and [Android release guide](docs/ANDROID_RELEASE.md).
