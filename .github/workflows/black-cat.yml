@@ -99,7 +99,10 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          gradle -p android --no-daemon assembleRelease bundleRelease
+          # Build split APKs separately; the AAB invocation intentionally disables
+          # legacy APK splits to avoid the AGP 8.9.x buildReleasePreBundle bug.
+          gradle -p android --no-daemon assembleRelease
+          gradle -p android --no-daemon bundleRelease
           echo "Release APK sizes:"
           find android/app/build/outputs/apk/release -name '*.apk' -exec du -h {} \;
           echo "AAB size:"
