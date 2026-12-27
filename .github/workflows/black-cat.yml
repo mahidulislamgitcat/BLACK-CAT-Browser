@@ -12,8 +12,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: black-cat-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  # Do not cancel a running cross-platform matrix when a follow-up commit lands.
+  # Isolate each commit so the newest verification is not stuck behind a stale,
+  # queued Windows/macOS matrix for an earlier commit on the same pull request.
+  group: black-cat-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
