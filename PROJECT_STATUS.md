@@ -42,7 +42,7 @@ The Android engine adapter is intentionally not a WebView wrapper. GeckoView is 
 
 Android uses JDK 17, Android Gradle Plugin 8.9.1, Kotlin Gradle Plugin 2.3.21, Gradle 8.13, compile/target SDK 36 and minSdk 26.
 
-Release APKs enable R8 and resource shrinking, use compressed JNI library packaging and are split into ARM64-v8a and armeabi-v7a phone builds. An x86_64 split is built only for CI release-install smoke testing. The AAB is generated separately for Play delivery. GeckoView's native engine remains a significant part of the package and install footprint.
+Release APKs enable R8 and resource shrinking and are split into ARM64-v8a and armeabi-v7a phone builds. Native GeckoView libraries remain uncompressed and page-aligned in APKs to avoid extra install-time extraction storage. An x86_64 split is built only for CI release-install smoke testing. The AAB is generated separately for Play delivery. GeckoView's native engine remains a significant part of the package and install footprint.
 
 Android CI publishes separate black-cat-android-apks and black-cat-android-aab artifacts. The APK artifact contains only the two phone ABIs and signing-status text. Unit/instrumentation reports are separate, and debug APKs are omitted.
 
