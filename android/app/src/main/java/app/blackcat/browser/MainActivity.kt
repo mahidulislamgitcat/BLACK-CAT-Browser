@@ -1,6 +1,9 @@
 package app.blackcat.browser
 
-import android.app.Activity
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.text.InputType
@@ -41,7 +44,7 @@ import app.blackcat.browser.search.TemplateSearchProvider
  * Framework One composition root:
  * UI -> browser core -> engine/search abstractions -> platform adapters.
  */
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
     private val tabs = mutableListOf<BrowserTab>()
     private var activeIndex = -1
     private lateinit var addressBar: EditText
@@ -64,6 +67,11 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                handleBrowserBackPressed()
+            }
+        })
         dataStore = BrowserDataStore(applicationContext)
         engineRegistry = BrowserEngineRegistry(
             engines = listOf(GeckoViewEngine()),
@@ -89,12 +97,15 @@ class MainActivity : Activity() {
 
         // Targeting Android 15/16 enforces edge-to-edge system bars.
         // Pad browser chrome and page content away from status, navigation and cutout areas.
-        root.setOnApplyWindowInsetsListener { view, insets ->
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val systemBars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
             view.setPadding(
-                insets.systemWindowInsetLeft,
-                insets.systemWindowInsetTop,
-                insets.systemWindowInsetRight,
-                insets.systemWindowInsetBottom
+                systemBars.left,
+                systemBars.top,
+                systemBars.right,
+                systemBars.bottom
             )
             insets
         }
@@ -1137,20 +1148,19 @@ class MainActivity : Activity() {
         }
     }
 
-    @Deprecated("Use system back navigation")
-    override fun onBackPressed() {
+    private fun handleBrowserBackPressed() {
         val tab = activeTab()
         if (tab == null) {
-            super.onBackPressed()
+            finish()
             return
         }
         tab.session.handleBackPressed { handled ->
             runOnUiThread {
-                if (!handled) {
+                if (!handled && !isFinishing && !isDestroyed) {
                     when {
                         tab.session.canGoBack -> tab.session.goBack()
                         tabs.size > 1 -> closeCurrentTab()
-                        else -> super.onBackPressed()
+                        else -> finish()
                     }
                 }
             }
