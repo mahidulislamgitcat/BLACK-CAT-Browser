@@ -23,15 +23,15 @@ android {
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 
-    // AGP 8.9.x has a known buildReleasePreBundle failure when APK ABI
-    // splits are configured during bundleRelease. Keep APK splits, but omit
-    // the splits DSL entirely for the AAB task (Play generates device splits).
+    // Bundle builds use Play's device-targeted split generation. For APK builds,
+    // include x86_64 as a CI-only smoke-test target plus the two phone ABIs.
+    // The upload step publishes only ARM APKs for end-user devices.
     if (!isBuildingBundle) {
         splits {
             abi {
                 enable true
                 reset()
-                include 'arm64-v8a', 'armeabi-v7a'
+                include 'arm64-v8a', 'armeabi-v7a', 'x86_64'
                 universalApk false
             }
         }
@@ -44,6 +44,14 @@ android {
 
     kotlinOptions {
         jvmTarget = '17'
+    }
+
+    // GeckoView ships very large native libraries. Compressing JNI libraries
+    // reduces the APK download footprint; Android extracts them during install.
+    packaging {
+        jniLibs {
+            useLegacyPackaging true
+        }
     }
 
     signingConfigs {
@@ -59,13 +67,16 @@ android {
 
     buildTypes {
         release {
-            // R8 removes unused bytecode and resource shrinking removes
-            // resources not referenced by the final application.
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
             if (releaseKeystorePath) {
                 signingConfig signingConfigs.release
+            } else {
+                // Keep CI APKs installable when production signing secrets are absent.
+                // The runner's debug key is temporary: it supports fresh installs, not
+                // seamless updates across independent CI runs or Play Store publishing.
+                signingConfig signingConfigs.debug
             }
         }
     }
