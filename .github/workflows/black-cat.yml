@@ -89,43 +89,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 600
           emulator-options: '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics'
-          script: |
-            set -euo pipefail
-            mkdir -p android-ci-diagnostics
-            adb logcat -c
-            adb logcat -v threadtime > android-ci-diagnostics/logcat.txt &
-            LOGCAT_PID=$!
-            trap 'kill "$LOGCAT_PID" 2>/dev/null || true; wait "$LOGCAT_PID" 2>/dev/null || true' EXIT
-
-            gradle -p android --no-daemon testDebugUnitTest connectedDebugAndroidTest 2>&1 | tee android-ci-diagnostics/gradle-test.log
-
-            # Build a signed x86_64 split while the emulator is available, then
-            # perform a real Package Manager install and launch check on release.
-            gradle -p android --no-daemon assembleRelease 2>&1 | tee android-ci-diagnostics/gradle-release-apk.log
-            apk_root="android/app/build/outputs/apk"
-            release_apk="$(find "$apk_root" -type f -iname '*x86_64*release*.apk' -print -quit)"
-            if [[ -z "$release_apk" || ! -s "$release_apk" ]]; then
-              echo "Could not find a non-empty x86_64 release APK. APK files found:" >&2
-              find "$apk_root" -type f -name '*.apk' -print | sort >&2 || true
-              exit 1
-            fi
-            echo "Installing x86_64 release APK: $release_apk"
-            adb uninstall app.blackcat.browser >/dev/null 2>&1 || true
-            adb install "$release_apk" 2>&1 | tee android-ci-diagnostics/release-adb-install.log
-            adb shell am start -W -n app.blackcat.browser/.MainActivity 2>&1 | tee android-ci-diagnostics/release-activity-start.log
-
-            for attempt in {1..15}; do
-              if adb shell pidof app.blackcat.browser | tr -d '\r' | grep -Eq '[0-9]'; then
-                break
-              fi
-              sleep 1
-            done
-            if ! adb shell pidof app.blackcat.browser | tr -d '\r' | grep -Eq '[0-9]'; then
-              adb logcat -d -t 2000 > android-ci-diagnostics/release-startup-logcat.txt
-              echo "Release APK installed but its app process did not remain running." >&2
-              exit 1
-            fi
-            echo "Release APK installed and launched successfully on the x86_64 Android emulator."
+          script: bash .github/scripts/android-emulator-smoke.sh
 
       - name: Build optimized Android App Bundle
         env:
