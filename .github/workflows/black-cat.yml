@@ -13,7 +13,8 @@ permissions:
 
 concurrency:
   group: black-cat-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # Do not cancel a running cross-platform matrix when a follow-up commit lands.
+  cancel-in-progress: false
 
 jobs:
   desktop-tests:
@@ -91,13 +92,18 @@ jobs:
             echo "ready=false" >> "$GITHUB_OUTPUT"
             echo "Release signing secrets are incomplete; build outputs will be unsigned."
           fi
-      - name: Build Android debug APK, release APK and AAB
+      - name: Build optimized Android release APKs and AAB
         env:
           ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.ready == 'true' && format('{0}/blackcat-release.jks', runner.temp) || '' }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: gradle -p android --no-daemon assembleDebug assembleRelease bundleRelease
+        run: |
+          gradle -p android --no-daemon assembleRelease bundleRelease
+          echo "Release APK sizes:"
+          find android/app/build/outputs/apk/release -name '*.apk' -exec du -h {} \;
+          echo "AAB size:"
+          du -h android/app/build/outputs/bundle/release/*.aab
       - name: Write signing status
         shell: bash
         run: |
@@ -106,19 +112,26 @@ jobs:
           else
             echo "UNSIGNED BUILD — configure Android signing secrets before production distribution." > android-release-signing.txt
           fi
-      - name: Upload Android builds and test reports
+      - name: Upload optimized Android release builds
         uses: actions/upload-artifact@v7
         with:
           name: black-cat-android
           path: |
-            android/app/build/outputs/apk/debug/*.apk
             android/app/build/outputs/apk/release/*.apk
             android/app/build/outputs/bundle/release/*.aab
-            android/app/build/reports/tests/
-            android/app/build/outputs/androidTest-results/
             android-release-signing.txt
           if-no-files-found: error
           retention-days: 90
+      - name: Upload Android test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: black-cat-android-test-reports
+          path: |
+            android/app/build/reports/tests/
+            android/app/build/outputs/androidTest-results/
+          if-no-files-found: ignore
+          retention-days: 30
       - name: Upload Android diagnostics
         if: failure()
         uses: actions/upload-artifact@v7
