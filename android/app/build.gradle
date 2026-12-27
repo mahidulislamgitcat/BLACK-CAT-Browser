@@ -6,6 +6,10 @@ plugins {
 def geckoViewVersion = '152.0.20260621191700'
 def releaseKeystorePath = System.getenv('ANDROID_KEYSTORE_PATH')
 
+def isBuildingBundle = gradle.startParameter.taskNames.any {
+    it.toLowerCase(Locale.ROOT).contains('bundle')
+}
+
 android {
     namespace 'app.blackcat.browser'
     compileSdk 36
@@ -19,14 +23,17 @@ android {
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 
-    // Ship a separate APK for each supported phone ABI instead of bundling
-    // every GeckoView native library into one oversized universal APK.
-    splits {
-        abi {
-            enable true
-            reset()
-            include 'arm64-v8a', 'armeabi-v7a'
-            universalApk false
+    // AGP 8.9.x has a known buildReleasePreBundle failure when APK ABI
+    // splits are configured during bundleRelease. Keep APK splits, but omit
+    // the splits DSL entirely for the AAB task (Play generates device splits).
+    if (!isBuildingBundle) {
+        splits {
+            abi {
+                enable true
+                reset()
+                include 'arm64-v8a', 'armeabi-v7a'
+                universalApk false
+            }
         }
     }
 
