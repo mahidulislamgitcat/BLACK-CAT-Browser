@@ -50,10 +50,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '8.11.1'
-      - name: Run unit tests and startup instrumentation on TCG emulator
+      - name: Enable KVM for Android Emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - name: Run unit tests and startup instrumentation on hardware-accelerated emulator
         id: android-tests
-        env:
-          ANDROID_I_WANT_MY_TCG: 'yes'
         uses: reactivecircus/android-emulator-runner@v2.38.0
         with:
           api-level: 35
@@ -61,11 +65,16 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          emulator-boot-timeout: 1800
-          emulator-options: '-accel off -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics'
+          emulator-boot-timeout: 600
+          emulator-options: '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics'
           script: |
+            set -o pipefail
+            mkdir -p android-ci-diagnostics
             adb logcat -c
-            gradle -p android --no-daemon testDebugUnitTest connectedDebugAndroidTest
+            adb logcat -v threadtime > android-ci-diagnostics/logcat.txt &
+            LOGCAT_PID=$!
+            trap 'kill "$LOGCAT_PID" 2>/dev/null || true; wait "$LOGCAT_PID" 2>/dev/null || true' EXIT
+            gradle -p android --no-daemon testDebugUnitTest connectedDebugAndroidTest 2>&1 | tee android-ci-diagnostics/gradle-test.log
       - name: Configure optional Android release signing
         id: signing
         shell: bash
@@ -110,15 +119,12 @@ jobs:
             android-release-signing.txt
           if-no-files-found: error
           retention-days: 90
-      - name: Capture emulator Logcat on failure
-        if: failure()
-        run: adb logcat -d -v threadtime > android-startup-logcat.txt || echo "Emulator Logcat unavailable." > android-startup-logcat.txt
       - name: Upload Android diagnostics
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: black-cat-android-diagnostics
-          path: android-startup-logcat.txt
+          path: android-ci-diagnostics/
           if-no-files-found: ignore
           retention-days: 14
 
