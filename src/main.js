@@ -3,10 +3,12 @@
 const { app, BrowserWindow, WebContentsView, ipcMain, session, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const { safeUrl } = require('./url');
+const { pathToFileURL } = require('node:url');
+const { safeUrl, isSafeWebUrl } = require('./url');
 
 const HOME_URL = 'https://www.google.com/';
 const PARTITION = 'persist:black-cat';
+const RENDERER_URL = pathToFileURL(path.join(__dirname, 'renderer', 'index.html')).href;
 let win;
 let tabs = [];
 let activeId = null;
@@ -89,17 +91,21 @@ function attachEvents(tab) {
   wc.on('did-stop-loading', () => { tab.loading = false; changed(); });
   wc.on('page-favicon-updated', changed);
   wc.setWindowOpenHandler(({ url }) => {
-    createTab(url, true);
+    if (isSafeWebUrl(url)) createTab(url, true);
     return { action: 'deny' };
   });
   wc.on('will-navigate', (event, url) => {
-    if (/^(javascript|file|data):/i.test(url)) event.preventDefault();
+    if (!/^about:blank$/i.test(url) && !isSafeWebUrl(url)) event.preventDefault();
+  });
+  wc.on('will-redirect', (event, url) => {
+    if (!/^about:blank$/i.test(url) && !isSafeWebUrl(url)) event.preventDefault();
   });
 }
 function createTab(url = HOME_URL, activate = true) {
   const view = new WebContentsView({ webPreferences: {
     partition: PARTITION, contextIsolation: true, nodeIntegration: false,
-    sandbox: true, javascript: true
+    sandbox: true, javascript: true, webSecurity: true,
+    allowRunningInsecureContent: false, webviewTag: false
   }});
   view.setBackgroundColor('#101116');
   const tab = { id: nextId++, view, title: 'New tab', url: 'about:blank', loading: false, canGoBack: false, canGoForward: false };
@@ -140,16 +146,39 @@ function closeTab(id) {
   }
   sendState(); return true;
 }
-function handle(channel, fn) { ipcMain.handle(channel, async (_event, ...args) => fn(...args)); }
+function isTrustedRenderer(event) {
+  const frame = event.senderFrame;
+  return Boolean(
+    win &&
+    event.sender === win.webContents &&
+    frame &&
+    frame === event.sender.mainFrame &&
+    frame.url === RENDERER_URL
+  );
+}
+function handle(channel, fn) {
+  ipcMain.handle(channel, async (event, ...args) => {
+    if (!isTrustedRenderer(event)) throw new Error('Blocked IPC request from an untrusted renderer.');
+    return fn(...args);
+  });
+}
 
 function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 920, minWidth: 640, minHeight: 480,
     backgroundColor: '#101116',
     title: 'Black Cat',
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true, nodeIntegration: false, sandbox: true,
+      webSecurity: true, allowRunningInsecureContent: false, webviewTag: false
+    }
   });
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.webContents.on('will-navigate', (event, url) => {
+    if (url !== RENDERER_URL) event.preventDefault();
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.loadURL(RENDERER_URL);
   win.on('resize', layout);
   win.on('closed', () => {
     win = null;
@@ -187,7 +216,7 @@ handle('browser:find-next', (text) => { const t = activeTab(); if (t) t.view.web
 handle('browser:find-previous', (text) => { const t = activeTab(); if (t) t.view.webContents.findInPage(String(text || ''), { forward: false, findNext: true }); });
 handle('browser:stop-find', () => { const t = activeTab(); if (t) t.view.webContents.stopFindInPage('clearSelection'); });
 handle('browser:open-download', async (id, reveal) => {
-  const item = downloads.find((d) => d.id === id); if (!item) return false;
+  const item = downloads.find((d) => d.id === id); if (!item || !item.path) return false;
   if (reveal) shell.showItemInFolder(item.path); else await shell.openPath(item.path); return true;
 });
 handle('browser:remove-download', (id) => { const i = downloads.findIndex((d) => d.id === id); if (i >= 0) downloads.splice(i, 1); persistData(); sendState(); });
@@ -197,6 +226,9 @@ handle('browser:open-devtools', () => { const t = activeTab(); if (t) t.view.web
 app.whenReady().then(() => {
   loadPersistedData();
   const ses = session.fromPartition(PARTITION);
+  // Explicitly deny site permissions until the browser has a per-site permission UI.
+  ses.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
+  ses.setPermissionCheckHandler(() => false);
   ses.on('will-download', (_event, item) => {
     const record = { id: String(Date.now()) + Math.random().toString(16).slice(2), filename: item.getFilename(), path: item.getSavePath(), state: 'progressing', received: 0, total: item.getTotalBytes() };
     downloads.push(record); persistData(); sendState();

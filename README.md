@@ -1,15 +1,20 @@
 # BLACK CAT Browser
 
-BLACK CAT Browser has an Electron desktop application and an Android application with a replaceable rendering-engine adapter architecture.
+BLACK CAT Browser contains two separate applications:
 
-## Android development phases
+- **Desktop:** Electron + Chromium, using WebContentsView for isolated web-content tabs.
+- **Android:** Kotlin + GeckoView (Mozilla's Firefox web engine), with a browser-engine adapter boundary.
 
-- Framework One — Foundation and MVP: GeckoView adapter, browser core, tabs, omnibox and search-provider registry.
-  See [Framework One](docs/ANDROID_FRAMEWORK_ONE.md).
-- Framework Two — Everyday Browser: tab titles, download saving through Android's system file picker, persistent download history and opening saved files.
-  See [Framework Two](docs/ANDROID_FRAMEWORK_TWO.md).
+## Android toolchain
 
-The Android code lives under android/. Minimum supported OS is Android 8.0 (API 26), required by GeckoView 152. Build and test with JDK 17, Android SDK 36, Android Gradle Plugin 8.9.1 and Gradle 8.11.1. The app targets Android 16 (API 36), required for new Google Play submissions since August 31, 2026:
+- JDK 17
+- Android Gradle Plugin 8.9.1
+- Kotlin Gradle Plugin 2.3.21
+- Gradle 8.13
+- Android SDK / target API 36
+- Minimum Android API 26 (Android 8.0), required by the pinned GeckoView 152 dependency.
+
+Build locally:
 
 ```bash
 gradle -p android testDebugUnitTest assembleDebug
@@ -17,27 +22,41 @@ gradle -p android testDebugUnitTest assembleDebug
 
 The debug APK is generated at android/app/build/outputs/apk/debug/app-debug.apk.
 
-## Current Android feature boundaries
+## Android features and boundaries
 
-The app currently has GeckoView navigation, multiple tabs with URL/title restoration, bookmarks, history, Google/DuckDuckGo/Bing search, user-selected downloads, private tabs, tracking protection, default-deny camera/microphone/location permissions, notification prompts, browsing-data clearing, find-in-page, PDF export/printing and password-encrypted portable backup. Full Gecko session-state restoration, per-site permission management, resumable downloads, password vault, extensions and hosted cloud sync remain future work.
+The Android application currently includes GeckoView navigation, multiple tabs, URL/title tab restoration, bookmarks, history, Google/DuckDuckGo/Bing search, Storage Access Framework downloads, private tabs, tracking protection, default-deny camera/microphone/location permissions, notification prompts, browsing-data clearing, find-in-page, PDF export/printing and password-encrypted portable backup.
 
-## CI
+Important limits:
+- Restoration stores URL/title snapshots, not full Gecko session state (back/forward list, scroll, form values or zoom).
+- Downloads do not yet support resume/retry or malware scanning.
+- Per-site permission management, password vault, extensions and hosted cloud sync are not implemented.
+- Private tabs are excluded from history, bookmarks and persisted tab snapshots. Private downloads are not added to download history.
+- Encrypted backup includes normal history, bookmarks and open-tab URLs/titles only; it excludes private tabs, cookies, passwords, download contents and local file URIs.
 
-GitHub Actions validates the desktop project, builds desktop artifacts, and runs Android unit tests before uploading the debug APK.
+## Android APK size strategy
 
-- Framework Three — Security and privacy: private tabs, GeckoView tracking protection, secure default-deny site permissions, notification permission prompts and website-data clearing. See [Framework Three](docs/ANDROID_FRAMEWORK_THREE.md).
+The release build enables R8 code shrinking and resource shrinking. Release APKs are split into ARM64-v8a and armeabi-v7a variants; there is no universal APK in the release artifact. The AAB is also generated for Play delivery, where Google Play can serve device-specific splits. GeckoView is a self-contained browser engine, so its native runtime remains a major part of the install size; shrinking must not remove required engine code.
 
-- Framework Four — Page tools: GeckoView find-in-page, webpage PDF export and Android print dialog integration. PDF viewing remains delegated to GeckoView's built-in support. See [Framework Four](docs/ANDROID_FRAMEWORK_FOUR.md).
+The CI publishes black-cat-android-apks (installable ARM APKs with stable lowercase filenames plus signing-status text) and black-cat-android-aab (the AAB) as separate artifacts, so users can download only the APKs without also downloading the larger bundle. Test reports are uploaded separately; the debug APK is omitted.
 
-- Framework Five — Recovery and accessibility: restore non-private tab URLs after restart, maintain selected tab, and add screen-reader descriptions to browser controls. See [Framework Five](docs/ANDROID_FRAMEWORK_FIVE.md).
+## Desktop security model
 
-The Android app uses minSdk 26 (Android 8.0) because GeckoView 152 requires API 26, and compileSdk 36 because its AndroidX Media3 dependency tree requires API 36.
+- Remote pages run in sandboxed WebContentsView instances with Node integration disabled and context isolation enabled.
+- The local browser UI has a restrictive Content Security Policy.
+- Main-window navigation is locked to the local UI; web tabs accept only HTTP/HTTPS navigation.
+- Site permission requests and permission checks are denied until per-site permission controls exist.
+- Privileged IPC calls validate the sender frame and only accept the local main renderer.
+- New-window requests from web pages are converted into safe HTTP/HTTPS tabs; unexpected windows are denied.
 
-- Framework Six — Portable encrypted backup: AES-256-GCM encrypted export/import of normal history, bookmarks and tab URLs. This is portable offline backup, not a hosted cloud-sync service. See [Framework Six](docs/ANDROID_FRAMEWORK_SIX.md).
+## CI workflow
 
-- Release engineering: tag-triggered Android APK/AAB release builds. Release artifacts are signed only when the four Android signing secrets are configured in GitHub; otherwise builds are explicitly unsigned and are not published as Play Store-ready releases. See [Android release guide](docs/ANDROID_RELEASE.md).
+GitHub Actions runs:
+1. Desktop JavaScript syntax checks and unit tests.
+2. Android JVM unit tests and hardware-accelerated emulator startup/instrumentation tests.
+3. Optimized Android release APK/AAB builds and artifact uploads.
+4. Linux AppImage, Windows installer/ZIP and macOS package builds.
+5. A complete source ZIP.
 
-Android uses Kotlin Gradle Plugin 2.3.21 with JVM target 17.
+Cross-platform package jobs are not cancelled merely because a newer commit is pushed while a matrix is running. Android release builds use the persistent signing key only when all four repository secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD are configured. Otherwise CI uses the runner's temporary debug key for installable test APKs; those APKs are not suitable for upgrades, Play Store publishing or long-term distribution.
 
-
-Latest verified CI (run 51904877704): Android unit tests and debug APK build passed, and the `black-cat-android-apk` artifact was uploaded. Physical-device testing and signed release configuration remain outstanding. See [Project Status](PROJECT_STATUS.md) and [GitHub Actions](https://github.com/mahidulislamgitcat/BLACK-CAT-Browser/actions/runs/51904877704).
+See [Android release guide](docs/ANDROID_RELEASE.md), [Testing workflow](docs/TESTING_WORKFLOW.md) and [Project status](PROJECT_STATUS.md).

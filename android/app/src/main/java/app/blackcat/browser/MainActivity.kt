@@ -1,6 +1,9 @@
 package app.blackcat.browser
 
-import android.app.Activity
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.text.InputType
@@ -9,12 +12,14 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.util.Log
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Toast
+import android.widget.TextView
 import app.blackcat.browser.core.BrowserTab
 import app.blackcat.browser.core.OmniboxResolver
 import app.blackcat.browser.core.OmniboxResult
@@ -39,7 +44,7 @@ import app.blackcat.browser.search.TemplateSearchProvider
  * Framework One composition root:
  * UI -> browser core -> engine/search abstractions -> platform adapters.
  */
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
     private val tabs = mutableListOf<BrowserTab>()
     private var activeIndex = -1
     private lateinit var addressBar: EditText
@@ -62,6 +67,11 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                handleBrowserBackPressed()
+            }
+        })
         dataStore = BrowserDataStore(applicationContext)
         engineRegistry = BrowserEngineRegistry(
             engines = listOf(GeckoViewEngine()),
@@ -87,12 +97,15 @@ class MainActivity : Activity() {
 
         // Targeting Android 15/16 enforces edge-to-edge system bars.
         // Pad browser chrome and page content away from status, navigation and cutout areas.
-        root.setOnApplyWindowInsetsListener { view, insets ->
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val systemBars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
             view.setPadding(
-                insets.systemWindowInsetLeft,
-                insets.systemWindowInsetTop,
-                insets.systemWindowInsetRight,
-                insets.systemWindowInsetBottom
+                systemBars.left,
+                systemBars.top,
+                systemBars.right,
+                systemBars.bottom
             )
             insets
         }
@@ -210,48 +223,57 @@ class MainActivity : Activity() {
             openTab(settings.getString("last_url", homeUrl) ?: homeUrl)
             return
         }
-        savedTabs.forEach { saved ->
-            openTab(saved.url, initialTitle = saved.title)
+        for (saved in savedTabs.take(MAX_OPEN_TABS)) {
+            if (!openTab(saved.url, initialTitle = saved.title)) break
         }
+        if (tabs.isEmpty()) return
         val selected = savedTabs.indexOfFirst { it.isSelected }
-        activeIndex = if (selected >= 0) selected else tabs.lastIndex
+        activeIndex = selected.takeIf { it in tabs.indices } ?: tabs.lastIndex
         showActiveTab()
     }
 
+    /** Creates an engine session before publishing its tab and guards early callbacks. */
     private fun openTab(
         initialUrl: String = homeUrl,
         privateMode: Boolean = false,
         initialTitle: String = "New tab"
-    ) {
+    ): Boolean {
+        if (tabs.size >= MAX_OPEN_TABS) {
+            Toast.makeText(this, "You can keep up to $MAX_OPEN_TABS tabs open.", Toast.LENGTH_LONG).show()
+            return false
+        }
+
         val engine = engineRegistry.active()
-        lateinit var tab: BrowserTab
-        val session = engine.createSession(this, object : EngineCallbacks {
+        var tab: BrowserTab? = null
+        val callbacks = object : EngineCallbacks {
             override fun onUrlChanged(url: String) {
-                runOnUiThread {
-                    tab.url = url
-                    if (activeTab()?.id == tab.id) addressBar.setText(url)
-                    if (!tab.isPrivate) {
+                val target = tab ?: return
+                runOnUiThreadIfAlive {
+                    if (tabs.none { it.id == target.id }) return@runOnUiThreadIfAlive
+                    target.url = url
+                    if (activeTab()?.id == target.id) addressBar.setText(url)
+                    if (!target.isPrivate) {
                         dataStore.addHistory(url)
-                        if (activeTab()?.id == tab.id) {
-                            settings.edit().putString("last_url", url).apply()
-                        }
+                        if (activeTab()?.id == target.id) settings.edit().putString("last_url", url).apply()
                         persistOpenTabs()
                     }
                 }
             }
 
             override fun onLoadingChanged(isLoading: Boolean) {
-                runOnUiThread {
-                    if (activeTab()?.id == tab.id) {
-                        statusButton.text = if (isLoading) "Loading • ${engine.displayName}"
-                            else "Ready • ${engine.displayName}"
+                val target = tab ?: return
+                runOnUiThreadIfAlive {
+                    if (tabs.any { it.id == target.id } && activeTab()?.id == target.id) {
+                        statusButton.text = if (isLoading) "Loading • " + engine.displayName
+                            else "Ready • " + engine.displayName
                     }
                 }
             }
 
             override fun onNavigationStateChanged(canGoBack: Boolean, canGoForward: Boolean) {
-                runOnUiThread {
-                    if (activeTab()?.id == tab.id) {
+                val target = tab ?: return
+                runOnUiThreadIfAlive {
+                    if (tabs.any { it.id == target.id } && activeTab()?.id == target.id) {
                         backButton.isEnabled = canGoBack
                         forwardButton.isEnabled = canGoForward
                     }
@@ -259,38 +281,123 @@ class MainActivity : Activity() {
             }
 
             override fun onTitleChanged(title: String) {
-                runOnUiThread {
-                    tab.title = title
-                    if (!tab.isPrivate) persistOpenTabs()
-                    if (activeTab()?.id == tab.id) {
-                        tabsButton.text = "${if (tab.isPrivate) "Private • " else ""}Tab ${activeIndex + 1} / ${tabs.size} • ${title.take(24)}"
+                val target = tab ?: return
+                runOnUiThreadIfAlive {
+                    if (tabs.none { it.id == target.id }) return@runOnUiThreadIfAlive
+                    target.title = title
+                    if (!target.isPrivate) persistOpenTabs()
+                    if (activeTab()?.id == target.id) {
+                        tabsButton.text = (if (target.isPrivate) "Private • " else "") +
+                            "Tab " + (activeIndex + 1) + " / " + tabs.size + " • " + title.take(24)
                     }
                 }
             }
 
             override fun onDownloadRequested(request: BrowserDownloadRequest) {
-                runOnUiThread { enqueueDownload(request) }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) runCatching { request.body.close() }
+                    else enqueueDownload(request)
+                }
             }
 
             override fun onPageError(message: String) {
-                runOnUiThread { Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show() }
+                runOnUiThreadIfAlive {
+                    Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+                }
             }
-        }, privateMode = privateMode)
-        tab = BrowserTab(
+        }
+
+        val session = try {
+            engine.createSession(this, callbacks, privateMode = privateMode)
+        } catch (error: Exception) {
+            showEngineStartupError(error, initialUrl)
+            return false
+        } catch (error: LinkageError) {
+            showEngineStartupError(error, initialUrl)
+            return false
+        }
+
+        val createdTab = BrowserTab(
             engineId = engine.id,
             session = session,
             url = initialUrl,
             isPrivate = privateMode,
             title = initialTitle
         )
-        tabs.add(tab)
+        tab = createdTab
+        tabs.add(createdTab)
         activeIndex = tabs.lastIndex
         pageHost.addView(session.view, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
         showActiveTab()
         persistOpenTabs()
-        session.loadUrl(initialUrl)
+
+        return try {
+            session.loadUrl(initialUrl)
+            true
+        } catch (error: RuntimeException) {
+            tabs.remove(createdTab)
+            pageHost.removeView(session.view)
+            runCatching { session.destroy() }
+            activeIndex = if (tabs.isEmpty()) -1 else activeIndex.coerceAtMost(tabs.lastIndex)
+            persistOpenTabs()
+            if (tabs.isNotEmpty()) showActiveTab()
+            showEngineStartupError(error, initialUrl)
+            false
+        } catch (error: LinkageError) {
+            tabs.remove(createdTab)
+            pageHost.removeView(session.view)
+            runCatching { session.destroy() }
+            activeIndex = if (tabs.isEmpty()) -1 else activeIndex.coerceAtMost(tabs.lastIndex)
+            persistOpenTabs()
+            if (tabs.isNotEmpty()) showActiveTab()
+            showEngineStartupError(error, initialUrl)
+            false
+        }
+    }
+
+    private fun runOnUiThreadIfAlive(action: () -> Unit) {
+        if (isFinishing || isDestroyed) return
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed) action()
+        }
+    }
+
+    private fun showEngineStartupError(error: Throwable, retryUrl: String) {
+        Log.e(TAG, "GeckoView could not start for URL: " + retryUrl, error)
+        statusButton.text = "Browser engine unavailable"
+        if (tabs.isNotEmpty()) {
+            if (activeTab() != null) showActiveTab()
+            Toast.makeText(this, "The browser engine could not open a new tab.", Toast.LENGTH_LONG).show()
+            return
+        }
+        pageHost.removeAllViews()
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(32, 24, 32, 24)
+        }
+        val message = TextView(this).apply {
+            text = "BLACK CAT could not start the browser engine.\n\nYour saved tabs are safe. Check the app log for the technical error, then try again."
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFFFFFFF.toInt())
+        }
+        val retry = Button(this).apply {
+            text = "Retry browser startup"
+            isAllCaps = false
+            setOnClickListener { openTab(retryUrl) }
+        }
+        panel.addView(message, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        panel.addView(retry, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = 20 })
+        pageHost.addView(panel, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
     }
 
     private fun showActiveTab() {
@@ -381,14 +488,19 @@ class MainActivity : Activity() {
 
     private fun closeCurrentTab() {
         if (tabs.isEmpty()) return
-        val removed = tabs.removeAt(activeIndex)
+        val index = activeIndex.coerceIn(tabs.indices)
+        val removed = tabs.removeAt(index)
         pageHost.removeView(removed.session.view)
-        removed.session.destroy()
-        if (tabs.isEmpty()) openTab(homeUrl)
-        else {
-            activeIndex = activeIndex.coerceAtMost(tabs.lastIndex)
+        runCatching { removed.session.stop() }
+        runCatching { removed.session.destroy() }
+        if (tabs.isEmpty()) {
+            activeIndex = -1
+            openTab(homeUrl)
+        } else {
+            activeIndex = index.coerceAtMost(tabs.lastIndex)
             showActiveTab()
         }
+        persistOpenTabs()
     }
 
     private fun showBrowserMenu() {
@@ -830,22 +942,32 @@ class MainActivity : Activity() {
                 val encrypted = input.use { source ->
                     val output = ByteArrayOutputStream()
                     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    while (true) {
-                        val count = source.read(buffer)
-                        if (count < 0) break
-                        if (output.size() + count > MAX_BACKUP_FILE_BYTES) {
-                            throw IOException("Backup file exceeds the 6 MB safety limit.")
+                    try {
+                        while (true) {
+                            val count = source.read(buffer)
+                            if (count < 0) break
+                            if (output.size() + count > MAX_BACKUP_FILE_BYTES) {
+                                throw IOException("Backup file exceeds the 6 MB safety limit.")
+                            }
+                            output.write(buffer, 0, count)
                         }
-                        output.write(buffer, 0, count)
+                        output.toByteArray()
+                    } finally {
+                        buffer.fill(0)
                     }
-                    output.toByteArray()
                 }
-                val plain = EncryptedBrowserBackup.decrypt(encrypted, passphrase)
-                encrypted.fill(0)
-                val result = runCatching {
-                    dataStore.importEncryptedBackupPayload(plain)
+                val plain = try {
+                    EncryptedBrowserBackup.decrypt(encrypted, passphrase)
+                } finally {
+                    // Ciphertext is no longer needed, including when authentication fails.
+                    encrypted.fill(0)
                 }
-                plain.fill(0)
+                val result = try {
+                    runCatching { dataStore.importEncryptedBackupPayload(plain) }
+                } finally {
+                    // Clear decrypted history/bookmark/tab data from the temporary buffer.
+                    plain.fill(0)
+                }
                 runOnUiThread {
                     result.fold(
                         onSuccess = { summary ->
@@ -1036,28 +1158,33 @@ class MainActivity : Activity() {
         }
     }
 
-    @Deprecated("Use system back navigation")
-    override fun onBackPressed() {
+    private fun handleBrowserBackPressed() {
         val tab = activeTab()
         if (tab == null) {
-            super.onBackPressed()
+            finish()
             return
         }
         tab.session.handleBackPressed { handled ->
             runOnUiThread {
-                if (!handled) {
+                if (!handled && !isFinishing && !isDestroyed) {
                     when {
                         tab.session.canGoBack -> tab.session.goBack()
                         tabs.size > 1 -> closeCurrentTab()
-                        else -> super.onBackPressed()
+                        else -> finish()
                     }
                 }
             }
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        activeTab()?.session?.setActive(true)
+    }
+
     override fun onStop() {
         persistOpenTabs()
+        tabs.forEach { it.session.setActive(false) }
         super.onStop()
     }
 
@@ -1084,7 +1211,9 @@ class MainActivity : Activity() {
         private const val REQUEST_SAVE_PDF = 7414
         private const val REQUEST_EXPORT_BACKUP = 7415
         private const val REQUEST_IMPORT_BACKUP = 7416
+        private const val TAG = "BlackCatBrowser"
         private const val MAX_QUEUED_DOWNLOADS = 5
+        private const val MAX_OPEN_TABS = 20
         private const val MAX_BACKUP_FILE_BYTES = 6 * 1024 * 1024
     }
 }

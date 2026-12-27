@@ -32,3 +32,31 @@ test('does not navigate to executable or local-file schemes', () => {
   assert.equal(safeUrl('file:///etc/passwd'), HOME_URL);
   assert.equal(safeUrl('data:text/html,hello'), HOME_URL);
 });
+
+
+test('rejects malformed HTTP addresses and credentialed URLs', () => {
+  assert.equal(safeUrl('https://'), HOME_URL);
+  assert.equal(safeUrl('https://user:pass@example.com'), HOME_URL);
+  assert.equal(safeUrl('https://example.com:99999'), HOME_URL);
+});
+
+test('allows only the internal blank about page', () => {
+  assert.equal(safeUrl('about:blank'), 'about:blank');
+  assert.equal(safeUrl('about:config'), HOME_URL);
+});
+
+test('rejects invalid ports, malformed IP addresses and credential URLs', () => {
+  assert.equal(safeUrl('https://example.com:65536'), HOME_URL);
+  assert.equal(safeUrl('https://999.999.999.999'), HOME_URL);
+  assert.equal(safeUrl('https://user@example.com'), HOME_URL);
+});
+
+test('does not treat unsupported schemes as search terms', () => {
+  assert.equal(safeUrl('ftp://example.com/file'), HOME_URL);
+  assert.equal(safeUrl('intent://example.com'), HOME_URL);
+  assert.equal(safeUrl('vbscript:msgbox(1)'), HOME_URL);
+});
+
+test('normalizes internationalized domain names safely', () => {
+  assert.equal(safeUrl('https://bücher.example'), 'https://xn--bcher-kva.example');
+});
