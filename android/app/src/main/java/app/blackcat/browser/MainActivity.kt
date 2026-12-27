@@ -942,22 +942,32 @@ class MainActivity : ComponentActivity() {
                 val encrypted = input.use { source ->
                     val output = ByteArrayOutputStream()
                     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    while (true) {
-                        val count = source.read(buffer)
-                        if (count < 0) break
-                        if (output.size() + count > MAX_BACKUP_FILE_BYTES) {
-                            throw IOException("Backup file exceeds the 6 MB safety limit.")
+                    try {
+                        while (true) {
+                            val count = source.read(buffer)
+                            if (count < 0) break
+                            if (output.size() + count > MAX_BACKUP_FILE_BYTES) {
+                                throw IOException("Backup file exceeds the 6 MB safety limit.")
+                            }
+                            output.write(buffer, 0, count)
                         }
-                        output.write(buffer, 0, count)
+                        output.toByteArray()
+                    } finally {
+                        buffer.fill(0)
                     }
-                    output.toByteArray()
                 }
-                val plain = EncryptedBrowserBackup.decrypt(encrypted, passphrase)
-                encrypted.fill(0)
-                val result = runCatching {
-                    dataStore.importEncryptedBackupPayload(plain)
+                val plain = try {
+                    EncryptedBrowserBackup.decrypt(encrypted, passphrase)
+                } finally {
+                    // Ciphertext is no longer needed, including when authentication fails.
+                    encrypted.fill(0)
                 }
-                plain.fill(0)
+                val result = try {
+                    runCatching { dataStore.importEncryptedBackupPayload(plain) }
+                } finally {
+                    // Clear decrypted history/bookmark/tab data from the temporary buffer.
+                    plain.fill(0)
+                }
                 runOnUiThread {
                     result.fold(
                         onSuccess = { summary ->
