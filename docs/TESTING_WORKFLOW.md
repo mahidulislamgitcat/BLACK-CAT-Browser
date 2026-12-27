@@ -35,7 +35,9 @@ Build release APKs and install one on a connected ARM64 phone:
 
 ```bash
 gradle -p android assembleRelease
-adb install -r android/app/build/outputs/apk/release/app-arm64-v8a-release.apk
+arm64_apk="$(find android/app/build/outputs/apk -type f -iname '*arm64-v8a*release*.apk' -print -quit)"
+test -n "$arm64_apk" && test -s "$arm64_apk"
+adb install -r "$arm64_apk"
 ```
 
 Build the AAB separately:
@@ -44,7 +46,7 @@ Build the AAB separately:
 gradle -p android bundleRelease
 ```
 
-Release APKs are split by ABI. The x86_64 APK is built for CI emulator smoke testing and is not part of the published phone APK artifact. When production signing secrets are absent, release APKs are signed with the local machine's debug key: installable for testing, but not compatible with upgrades signed by another key. Configure the persistent release keystore before distributing updates or publishing a store release.
+Release APKs are split by ABI. Gradle's ABI split filenames can vary in letter case between Android Gradle Plugin versions. CI discovers the APKs case-insensitively, verifies them, and copies the phone APKs to stable lowercase names in the artifact. The x86_64 APK is built for CI emulator smoke testing and is not part of the published phone APK artifact. When production signing secrets are absent, release APKs are signed with the local machine's debug key: installable for testing, but not compatible with upgrades signed by another key. Configure the persistent release keystore before distributing updates or publishing a store release.
 
 ## Android startup diagnostics
 
