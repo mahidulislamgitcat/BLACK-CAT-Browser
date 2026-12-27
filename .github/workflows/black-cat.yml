@@ -102,8 +102,14 @@ jobs:
             # Build a signed x86_64 split while the emulator is available, then
             # perform a real Package Manager install and launch check on release.
             gradle -p android --no-daemon assembleRelease 2>&1 | tee android-ci-diagnostics/gradle-release-apk.log
-            release_apk="android/app/build/outputs/apk/release/app-x86_64-release.apk"
-            test -s "$release_apk"
+            apk_root="android/app/build/outputs/apk"
+            release_apk="$(find "$apk_root" -type f -iname '*x86_64*release*.apk' -print -quit)"
+            if [[ -z "$release_apk" || ! -s "$release_apk" ]]; then
+              echo "Could not find a non-empty x86_64 release APK. APK files found:" >&2
+              find "$apk_root" -type f -name '*.apk' -print | sort >&2 || true
+              exit 1
+            fi
+            echo "Installing x86_64 release APK: $release_apk"
             adb uninstall app.blackcat.browser >/dev/null 2>&1 || true
             adb install "$release_apk" 2>&1 | tee android-ci-diagnostics/release-adb-install.log
             adb shell am start -W -n app.blackcat.browser/.MainActivity 2>&1 | tee android-ci-diagnostics/release-activity-start.log
@@ -134,13 +140,29 @@ jobs:
           find android/app/build/outputs/apk/release -name 'app-*-release.apk' -exec du -h {} \;
           echo "AAB size:"
           du -h android/app/build/outputs/bundle/release/*.aab
-      - name: Verify installable ARM APK signatures
+      - name: Prepare and verify installable ARM APKs
         shell: bash
         run: |
           set -euo pipefail
-          for apk in android/app/build/outputs/apk/release/app-arm64-v8a-release.apk android/app/build/outputs/apk/release/app-armeabi-v7a-release.apk; do
-            test -s "$apk"
-            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$apk"
+          apk_root="android/app/build/outputs/apk"
+          artifact_dir="android-release-apks"
+          mkdir -p "$artifact_dir"
+
+          # AGP writes ABI labels in uppercase (for example X86_64). Match
+          # case-insensitively and copy to stable lowercase artifact names.
+          for abi in arm64-v8a armeabi-v7a; do
+            source_apk="$(find "$apk_root" -type f -iname "*${abi}*release*.apk" -print -quit)"
+            if [[ -z "$source_apk" || ! -s "$source_apk" ]]; then
+              echo "Missing non-empty release APK for ABI: $abi" >&2
+              echo "APK files found:" >&2
+              find "$apk_root" -type f -name '*.apk' -print | sort >&2 || true
+              exit 1
+            fi
+
+            artifact_apk="$artifact_dir/app-${abi}-release.apk"
+            cp "$source_apk" "$artifact_apk"
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$artifact_apk"
+            echo "Verified $source_apk -> $artifact_apk"
           done
       - name: Write signing status
         shell: bash
@@ -155,8 +177,7 @@ jobs:
         with:
           name: black-cat-android-apks
           path: |
-            android/app/build/outputs/apk/release/app-arm64-v8a-release.apk
-            android/app/build/outputs/apk/release/app-armeabi-v7a-release.apk
+            android-release-apks/*.apk
             android-release-signing.txt
           if-no-files-found: error
           retention-days: 90
