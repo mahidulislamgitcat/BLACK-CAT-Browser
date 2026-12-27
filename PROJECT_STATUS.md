@@ -19,7 +19,7 @@ The Android engine adapter is intentionally not a WebView wrapper. GeckoView is 
 | Page tools | Find-in-page, PDF export, Android print dialog | Dedicated reader mode and PDF annotation |
 | Recovery/accessibility | URL/title tab snapshots, selected-tab restore, web-aware back handling, control descriptions | Full Gecko SessionState and TalkBack audit |
 | Portable backup | Password-based PBKDF2-HMAC-SHA256 + AES-256-GCM export/import | Backup format migration/version compatibility tests |
-| Release | APK/AAB build, optional signing and tag-based publishing | Configure signing secrets and validate on physical devices |
+| Release | ABI-specific APK/AAB build, debug-key fallback signing, APK signature checks and release-install smoke test | Configure persistent signing secrets and validate on physical devices |
 
 ### Android privacy boundaries
 
@@ -42,20 +42,20 @@ The Android engine adapter is intentionally not a WebView wrapper. GeckoView is 
 
 Android uses JDK 17, Android Gradle Plugin 8.9.1, Kotlin Gradle Plugin 2.3.21, Gradle 8.13, compile/target SDK 36 and minSdk 26.
 
-Release APKs enable R8 and resource shrinking and are split into ARM64-v8a and armeabi-v7a builds. No universal APK is included in the release artifact. The AAB is generated for Play delivery. GeckoView's native engine remains a significant unavoidable part of the package; actual APK sizes must be measured from the completed CI artifact rather than estimated.
+Release APKs enable R8 and resource shrinking, use compressed JNI library packaging and are split into ARM64-v8a and armeabi-v7a phone builds. An x86_64 split is built only for CI release-install smoke testing. The AAB is generated separately for Play delivery. GeckoView's native engine remains a significant part of the package and install footprint.
 
-Android CI publishes separate black-cat-android-apks and black-cat-android-aab artifacts. This lets users download only installable APKs without the larger AAB. Unit/instrumentation reports are separate, and debug APKs are omitted.
+Android CI publishes separate black-cat-android-apks and black-cat-android-aab artifacts. The APK artifact contains only the two phone ABIs and signing-status text. Unit/instrumentation reports are separate, and debug APKs are omitted.
 
-Signed release publication requires repository secrets:
+When persistent Android signing secrets are configured, CI uses that keystore for release builds. Otherwise it uses the hosted runner's debug key so the test APK can be installed; that temporary key is not stable across runs and must not be used for updates or production publishing.
+
+Never commit a keystore or signing password. Persistent release publication requires:
 - ANDROID_KEYSTORE_BASE64
 - ANDROID_KEYSTORE_PASSWORD
 - ANDROID_KEY_ALIAS
 - ANDROID_KEY_PASSWORD
 
-Never commit a keystore or signing password. Unsigned artifacts are not Play Store-ready.
-
 ## Verification policy
 
-A workflow is considered verified only after the relevant job finishes successfully. Android validation requires JVM tests, connected emulator instrumentation, release APK/AAB build and artifact upload. Desktop validation requires syntax/unit tests plus platform package builds. Emulator success does not replace physical-device testing, particularly for Android OEM behavior, real downloads, permissions, memory pressure and lifecycle events.
+A workflow is considered verified only after the relevant job finishes successfully. Android validation requires JVM tests, connected emulator instrumentation, release APK install/startup, APK signature verification, AAB build and artifact upload. Desktop validation requires syntax/unit tests plus platform package builds. Emulator success does not replace physical-device testing, particularly for Android OEM behavior, real downloads, permissions, memory pressure and lifecycle events.
 
 See [Testing workflow](docs/TESTING_WORKFLOW.md) and [Android release guide](docs/ANDROID_RELEASE.md).
