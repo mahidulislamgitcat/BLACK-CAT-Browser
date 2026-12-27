@@ -46,14 +46,6 @@ android {
         jvmTarget = '17'
     }
 
-    // GeckoView ships very large native libraries. Compressing JNI libraries
-    // reduces the APK download footprint; Android extracts them during install.
-    packaging {
-        jniLibs {
-            useLegacyPackaging true
-        }
-    }
-
     signingConfigs {
         release {
             if (releaseKeystorePath) {
