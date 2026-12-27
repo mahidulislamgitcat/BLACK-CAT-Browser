@@ -37,7 +37,7 @@ Important limits:
 
 The release build enables R8 code shrinking and resource shrinking. Release APKs are split into ARM64-v8a and armeabi-v7a variants; there is no universal APK in the release artifact. The AAB is also generated for Play delivery, where Google Play can serve device-specific splits. GeckoView is a self-contained browser engine, so its native runtime remains a major part of the install size; shrinking must not remove required engine code.
 
-The CI publishes black-cat-android-apks (installable APKs plus signing-status text) and black-cat-android-aab (the AAB) as separate artifacts, so users can download only the APKs without also downloading the larger bundle. Test reports are uploaded separately; the debug APK is omitted.
+The CI publishes black-cat-android-apks (installable ARM APKs with stable lowercase filenames plus signing-status text) and black-cat-android-aab (the AAB) as separate artifacts, so users can download only the APKs without also downloading the larger bundle. Test reports are uploaded separately; the debug APK is omitted.
 
 ## Desktop security model
 
@@ -57,6 +57,6 @@ GitHub Actions runs:
 4. Linux AppImage, Windows installer/ZIP and macOS package builds.
 5. A complete source ZIP.
 
-Cross-platform package jobs are not cancelled merely because a newer commit is pushed while a matrix is running. Signed Android releases require the four repository secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD. Without them, CI builds unsigned artifacts and does not publish them as store-ready releases.
+Cross-platform package jobs are not cancelled merely because a newer commit is pushed while a matrix is running. Android release builds use the persistent signing key only when all four repository secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD are configured. Otherwise CI uses the runner's temporary debug key for installable test APKs; those APKs are not suitable for upgrades, Play Store publishing or long-term distribution.
 
 See [Android release guide](docs/ANDROID_RELEASE.md), [Testing workflow](docs/TESTING_WORKFLOW.md) and [Project status](PROJECT_STATUS.md).
