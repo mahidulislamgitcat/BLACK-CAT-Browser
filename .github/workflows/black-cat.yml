@@ -116,14 +116,20 @@ jobs:
           else
             echo "UNSIGNED BUILD — configure Android signing secrets before production distribution." > android-release-signing.txt
           fi
-      - name: Upload optimized Android release builds
+      - name: Upload installable Android APKs
         uses: actions/upload-artifact@v7
         with:
-          name: black-cat-android
+          name: black-cat-android-apks
           path: |
             android/app/build/outputs/apk/release/*.apk
-            android/app/build/outputs/bundle/release/*.aab
             android-release-signing.txt
+          if-no-files-found: error
+          retention-days: 90
+      - name: Upload Android App Bundle separately
+        uses: actions/upload-artifact@v7
+        with:
+          name: black-cat-android-aab
+          path: android/app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
           retention-days: 90
       - name: Upload Android test reports
@@ -209,12 +215,16 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: black-cat-android
-          path: android-release
+          name: black-cat-android-apks
+          path: android-release/apks
+      - uses: actions/download-artifact@v4
+        with:
+          name: black-cat-android-aab
+          path: android-release/aab
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            android-release/**/*.apk
-            android-release/**/*.aab
+            android-release/apks/**/*.apk
+            android-release/aab/**/*.aab
           generate_release_notes: true
