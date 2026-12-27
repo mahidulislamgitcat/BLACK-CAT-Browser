@@ -5,14 +5,20 @@ diagnostics_dir="android-ci-diagnostics"
 apk_root="android/app/build/outputs/apk"
 mkdir -p "$diagnostics_dir"
 
-adb logcat -c
+log() {
+  printf '[%s] %s\n' "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" "$*"
+}
+
+log "Clearing emulator Logcat and starting diagnostic capture."
+timeout 30s adb logcat -c
 adb logcat -v threadtime > "$diagnostics_dir/logcat.txt" &
 logcat_pid=$!
 
 cleanup() {
   local exit_code=$?
   if [[ "$exit_code" -ne 0 ]]; then
-    adb logcat -d -t 2000 > "$diagnostics_dir/release-startup-logcat.txt" 2>/dev/null || true
+    log "Smoke test exited with code $exit_code; saving recent Logcat."
+    timeout 20s adb logcat -d -t 2000 > "$diagnostics_dir/release-startup-logcat.txt" 2>/dev/null || true
   fi
   kill "$logcat_pid" 2>/dev/null || true
   wait "$logcat_pid" 2>/dev/null || true
@@ -20,11 +26,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-gradle -p android --no-daemon testDebugUnitTest connectedDebugAndroidTest \
+log "Running Android unit and emulator instrumentation tests."
+timeout 30m gradle -p android --no-daemon testDebugUnitTest connectedDebugAndroidTest \
   2>&1 | tee "$diagnostics_dir/gradle-test.log"
 
-# Build ABI splits while the x86_64 emulator is available.
-gradle -p android --no-daemon assembleRelease \
+log "Building ABI-split Android release APKs."
+timeout 30m gradle -p android --no-daemon assembleRelease \
   2>&1 | tee "$diagnostics_dir/gradle-release-apk.log"
 
 # Android Gradle Plugin uppercases ABI labels in split APK filenames
@@ -35,7 +42,7 @@ while IFS= read -r -d '' apk; do
 done < <(find "$apk_root" -type f -iname '*x86_64*release*.apk' -print0 | sort -z)
 
 if [[ "${#release_apks[@]}" -eq 0 ]]; then
-  echo "Could not find a non-empty x86_64 release APK. APK files found:" >&2
+  log "Could not find a non-empty x86_64 release APK. APK files found:"
   find "$apk_root" -type f -name '*.apk' -print | sort >&2 || true
   exit 1
 fi
@@ -49,20 +56,24 @@ for candidate in "${release_apks[@]}"; do
 done
 
 if [[ -z "$release_apk" ]]; then
-  echo "x86_64 release APK matches were empty. APK files found:" >&2
+  log "x86_64 release APK matches were empty. APK files found:"
   find "$apk_root" -type f -name '*.apk' -print | sort >&2 || true
   exit 1
 fi
 
-echo "Installing x86_64 release APK: $release_apk"
-adb uninstall app.blackcat.browser >/dev/null 2>&1 || true
-adb install "$release_apk" 2>&1 | tee "$diagnostics_dir/release-adb-install.log"
-adb shell am start -W -n app.blackcat.browser/.MainActivity \
+log "Installing x86_64 release APK: $release_apk"
+timeout 30s adb uninstall app.blackcat.browser >/dev/null 2>&1 || true
+timeout 120s adb install "$release_apk" \
+  2>&1 | tee "$diagnostics_dir/release-adb-install.log"
+
+log "Launching app.blackcat.browser.MainActivity."
+timeout 60s adb shell am start -W -n app.blackcat.browser/.MainActivity \
   2>&1 | tee "$diagnostics_dir/release-activity-start.log"
 
+log "Waiting for the browser process to remain alive."
 app_running=false
 for _attempt in {1..15}; do
-  if adb shell pidof app.blackcat.browser | tr -d '\r' | grep -Eq '[0-9]'; then
+  if timeout 5s adb shell pidof app.blackcat.browser | tr -d '\r' | grep -Eq '[0-9]'; then
     app_running=true
     break
   fi
@@ -70,9 +81,9 @@ for _attempt in {1..15}; do
 done
 
 if [[ "$app_running" != "true" ]]; then
-  adb logcat -d -t 2000 > "$diagnostics_dir/release-startup-logcat.txt"
-  echo "Release APK installed but its app process did not remain running." >&2
+  timeout 20s adb logcat -d -t 2000 > "$diagnostics_dir/release-startup-logcat.txt" 2>/dev/null || true
+  log "Release APK installed but its app process did not remain running."
   exit 1
 fi
 
-echo "Release APK installed and launched successfully on the x86_64 Android emulator."
+log "Release APK installed and launched successfully on the x86_64 Android emulator."
