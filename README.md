@@ -37,7 +37,7 @@ Important limits:
 
 The release build enables R8 code shrinking and resource shrinking. Release APKs are split into ARM64-v8a and armeabi-v7a variants; there is no universal APK in the release artifact. The AAB is also generated for Play delivery, where Google Play can serve device-specific splits. GeckoView is a self-contained browser engine, so its native runtime remains a major part of the install size; shrinking must not remove required engine code.
 
-The CI artifact black-cat-android contains only optimized release APKs, the AAB and signing-status text. Test reports are uploaded separately. The debug APK is deliberately omitted from the release-download artifact to avoid inflating it.
+The CI publishes black-cat-android-apks (installable APKs plus signing-status text) and black-cat-android-aab (the AAB) as separate artifacts, so users can download only the APKs without also downloading the larger bundle. Test reports are uploaded separately; the debug APK is omitted.
 
 ## Desktop security model
 
