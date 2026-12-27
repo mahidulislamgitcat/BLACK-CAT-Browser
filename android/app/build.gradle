@@ -19,6 +19,17 @@ android {
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 
+    // Ship a separate APK for each supported phone ABI instead of bundling
+    // every GeckoView native library into one oversized universal APK.
+    splits {
+        abi {
+            enable true
+            reset()
+            include 'arm64-v8a', 'armeabi-v7a'
+            universalApk false
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -41,7 +52,11 @@ android {
 
     buildTypes {
         release {
-            minifyEnabled false
+            // R8 removes unused bytecode and resource shrinking removes
+            // resources not referenced by the final application.
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
             if (releaseKeystorePath) {
                 signingConfig signingConfigs.release
             }
