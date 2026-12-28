@@ -12,12 +12,14 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.graphics.drawable.GradientDrawable
 import android.util.Log
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.Toast
 import android.widget.TextView
 import app.blackcat.browser.core.BrowserTab
@@ -57,12 +59,15 @@ class MainActivity : ComponentActivity() {
     private lateinit var searchRegistry: SearchProviderRegistry
     private lateinit var dataStore: BrowserDataStore
     private val settings by lazy { getSharedPreferences("blackcat_settings", MODE_PRIVATE) }
-    private val homeUrl = "https://www.google.com/"
+    private val homeUrl = "about:blank"
     private val downloadQueue = ArrayDeque<BrowserDownloadRequest>()
     private var awaitingSaveLocation: BrowserDownloadRequest? = null
     private var awaitingPdfStream: InputStream? = null
     private var awaitingBackupBytes: ByteArray? = null
     private var pendingImportPassphrase: CharArray? = null
+    private lateinit var browserRoot: LinearLayout
+    private lateinit var navigationBar: LinearLayout
+    private lateinit var homePanel: ScrollView
     private val downloadExecutor = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -86,71 +91,97 @@ class MainActivity : ComponentActivity() {
             defaultProviderId = settings.getString("search_provider", "google") ?: "google"
         )
         buildBrowserUi()
-        restoreOpenTabs()
+        if (settings.getBoolean("onboarding_complete", false)) {
+            restoreOpenTabs()
+        } else {
+            showOnboarding()
+        }
     }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    private fun isLightAppearance(): Boolean =
+        settings.getString("theme_mode", "dark") == "light"
+
+    private fun pageBackgroundColor(): Int =
+        if (isLightAppearance()) 0xFFF0F8FA.toInt() else 0xFF202535.toInt()
+
+    private fun surfaceColor(): Int =
+        if (isLightAppearance()) 0xFFFFFFFF.toInt() else 0xFF292D3D.toInt()
+
+    private fun raisedSurfaceColor(): Int =
+        if (isLightAppearance()) 0xFFE4F1F4.toInt() else 0xFF34394B.toInt()
+
+    private fun primaryTextColor(): Int =
+        if (isLightAppearance()) 0xFF17212B.toInt() else 0xFFF7F8FC.toInt()
+
+    private fun secondaryTextColor(): Int =
+        if (isLightAppearance()) 0xFF667783.toInt() else 0xFFADB6C7.toInt()
+
+    private fun accentColor(): Int = when (settings.getString("theme_accent", "aqua")) {
+        "sky" -> 0xFF43B9F0.toInt()
+        "twilight" -> 0xFFB47BE8.toInt()
+        "sunset" -> 0xFFF05A9A.toInt()
+        "lava" -> 0xFFFF795C.toInt()
+        "obsidian" -> 0xFFD7DCE8.toInt()
+        else -> 0xFF65B6C2.toInt()
+    }
+
+    private fun roundedBackground(color: Int, radiusDp: Int = 18): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radiusDp).toFloat()
+        }
 
     private fun buildBrowserUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xFF101116.toInt())
+            setBackgroundColor(pageBackgroundColor())
         }
+        browserRoot = root
 
-        // Targeting Android 15/16 enforces edge-to-edge system bars.
-        // Pad browser chrome and page content away from status, navigation and cutout areas.
+        // Keep browser controls clear of Android's status bar, display cutouts and gesture area.
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val systemBars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
-            view.setPadding(
-                systemBars.left,
-                systemBars.top,
-                systemBars.right,
-                systemBars.bottom
-            )
+            view.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
             insets
         }
-        val navigation = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(5, 7, 5, 7)
-            setBackgroundColor(0xFF191B23.toInt())
-        }
 
-        fun actionButton(label: String, action: () -> Unit): Button =
+        fun chromeButton(label: String, action: () -> Unit): Button =
             Button(this).apply {
                 text = label
                 isAllCaps = false
-                textSize = 13f
-                minWidth = 0
-                setPadding(4, 0, 4, 0)
+                textSize = 12f
+                minWidth = dp(42)
+                minHeight = dp(42)
+                setPadding(dp(5), 0, dp(5), 0)
+                setTextColor(primaryTextColor())
+                background = roundedBackground(raisedSurfaceColor(), 14)
+                stateListAnimator = null
                 setOnClickListener { action() }
             }
 
-        backButton = actionButton("‹") { activeTab()?.session?.goBack() }.apply {
-            contentDescription = "Go back"
+        navigationBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setBackgroundColor(pageBackgroundColor())
         }
-        forwardButton = actionButton("›") { activeTab()?.session?.goForward() }.apply {
-            contentDescription = "Go forward"
-        }
-        navigation.addView(backButton, LinearLayout.LayoutParams(40, 48))
-        navigation.addView(forwardButton, LinearLayout.LayoutParams(40, 48))
-        navigation.addView(
-            actionButton("↻") { activeTab()?.session?.reload() }.apply {
-                contentDescription = "Reload page"
-            },
-            LinearLayout.LayoutParams(40, 48)
-        )
 
         addressBar = EditText(this).apply {
             contentDescription = "Address and search bar"
             setSingleLine(true)
             textSize = 14f
             hint = "Search or enter website"
-            setTextColor(0xFFFFFFFF.toInt())
-            setHintTextColor(0xFF9298A8.toInt())
-            setBackgroundColor(0xFF252733.toInt())
-            setPadding(12, 0, 12, 0)
+            setTextColor(primaryTextColor())
+            setHintTextColor(secondaryTextColor())
+            background = roundedBackground(surfaceColor(), 17)
+            setPadding(dp(14), 0, dp(12), 0)
             imeOptions = EditorInfo.IME_ACTION_GO
+            setSelectAllOnFocus(true)
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_GO ||
                     actionId == EditorInfo.IME_ACTION_SEARCH) {
@@ -159,60 +190,695 @@ class MainActivity : ComponentActivity() {
                 } else false
             }
         }
-        navigation.addView(addressBar, LinearLayout.LayoutParams(0, 48, 1f))
-        navigation.addView(
-            actionButton("＋") { openTab(homeUrl) }.apply {
+        navigationBar.addView(addressBar, LinearLayout.LayoutParams(0, dp(48), 1f))
+        navigationBar.addView(
+            chromeButton("↻") { activeTab()?.session?.reload() }.apply {
+                contentDescription = "Reload page"
+            },
+            LinearLayout.LayoutParams(dp(44), dp(46)).apply { marginStart = dp(7) }
+        )
+        navigationBar.addView(
+            chromeButton("+") { openTab(homeUrl) }.apply {
                 contentDescription = "Open new tab"
             },
-            LinearLayout.LayoutParams(42, 48)
+            LinearLayout.LayoutParams(dp(44), dp(46)).apply { marginStart = dp(5) }
         )
-        root.addView(navigation)
+        root.addView(navigationBar)
 
-        val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(0xFF15161D.toInt())
+        statusButton = chromeButton("BLACK CAT • GeckoView") { showEngineSettings() }.apply {
+            isClickable = false
+            gravity = Gravity.CENTER
+            textSize = 10f
+            setTextColor(secondaryTextColor())
+            background = roundedBackground(pageBackgroundColor(), 0)
         }
-        tabsButton = actionButton("Tabs") { showTabs() }.apply {
-            contentDescription = "Show open tabs"
-        }
-        controls.addView(tabsButton, LinearLayout.LayoutParams(0, 44, 1f))
-        controls.addView(
-            actionButton("★") { bookmarkCurrentPage() }.apply {
-                contentDescription = "Bookmark current page"
-            },
-            LinearLayout.LayoutParams(48, 44)
-        )
-        controls.addView(
-            actionButton("⌂") { navigate(homeUrl) }.apply {
-                contentDescription = "Go to home page"
-            },
-            LinearLayout.LayoutParams(48, 44)
-        )
-        controls.addView(
-            actionButton("⋮") { showBrowserMenu() }.apply {
-                contentDescription = "Browser menu"
-            },
-            LinearLayout.LayoutParams(48, 44)
-        )
-        root.addView(controls)
-
-        statusButton = actionButton("BLACK CAT • GeckoView") { showEngineSettings() }
-        statusButton.isClickable = false
-        statusButton.gravity = Gravity.CENTER
-        statusButton.textSize = 11f
-        statusButton.setTextColor(0xFFB9C0D0.toInt())
         root.addView(statusButton, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 28
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(24)
         ))
 
         pageHost = FrameLayout(this).apply {
-            setBackgroundColor(0xFF101116.toInt())
+            setBackgroundColor(pageBackgroundColor())
         }
         root.addView(pageHost, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ))
+
+        homePanel = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            setBackgroundColor(pageBackgroundColor())
+            visibility = View.GONE
+        }
+        buildHomePanel()
+        pageHost.addView(homePanel, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+
+        val bottomBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+            setBackgroundColor(surfaceColor())
+        }
+
+        fun bottomAction(icon: String, caption: String, action: () -> Unit): Button =
+            Button(this).apply {
+                text = icon + "\n" + caption
+                isAllCaps = false
+                textSize = 10f
+                minWidth = 0
+                minHeight = dp(54)
+                setPadding(dp(2), dp(2), dp(2), dp(2))
+                gravity = Gravity.CENTER
+                setTextColor(primaryTextColor())
+                background = roundedBackground(surfaceColor(), 13)
+                stateListAnimator = null
+                setOnClickListener { action() }
+            }
+
+        backButton = bottomAction("‹", "Back") {
+            activeTab()?.session?.goBack()
+        }.apply { contentDescription = "Go back" }
+        forwardButton = chromeButton("›") { activeTab()?.session?.goForward() }.apply {
+            contentDescription = "Go forward"
+        }
+        tabsButton = bottomAction("▢", "Tabs") { showTabs() }.apply {
+            contentDescription = "Show open tabs"
+        }
+
+        bottomBar.addView(backButton, LinearLayout.LayoutParams(0, dp(56), 1f))
+        bottomBar.addView(
+            bottomAction("⌂", "Home") { navigateHome() },
+            LinearLayout.LayoutParams(0, dp(56), 1f)
+        )
+        bottomBar.addView(
+            bottomAction("☰", "Menu") { showBrowserMenu() },
+            LinearLayout.LayoutParams(0, dp(56), 1f)
+        )
+        bottomBar.addView(
+            bottomAction("↓", "Files") { showDownloads() },
+            LinearLayout.LayoutParams(0, dp(56), 1f)
+        )
+        bottomBar.addView(tabsButton, LinearLayout.LayoutParams(0, dp(56), 1f))
+        root.addView(bottomBar)
         setContentView(root)
+        window.statusBarColor = pageBackgroundColor()
+        window.navigationBarColor = surfaceColor()
+    }
+
+    private fun buildHomePanel() {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(22), dp(20), dp(24))
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val brand = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        brand.addView(TextView(this).apply {
+            text = "BLACK CAT"
+            textSize = 28f
+            setTextColor(primaryTextColor())
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        })
+        brand.addView(TextView(this).apply {
+            text = "PRIVATE • FAST • PERSONAL"
+            textSize = 10f
+            letterSpacing = 0.12f
+            setTextColor(accentColor())
+        })
+        header.addView(brand, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val settingsShortcut = TextView(this).apply {
+            text = "⚙"
+            textSize = 23f
+            gravity = Gravity.CENTER
+            setTextColor(primaryTextColor())
+            background = roundedBackground(surfaceColor(), 15)
+            setOnClickListener { showAppSettings() }
+            contentDescription = "Settings"
+        }
+        header.addView(settingsShortcut, LinearLayout.LayoutParams(dp(48), dp(48)))
+        content.addView(header)
+
+        content.addView(TextView(this).apply {
+            text = "Your browser. Your rules."
+            textSize = 22f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(primaryTextColor())
+            setPadding(0, dp(25), 0, dp(5))
+        })
+        content.addView(TextView(this).apply {
+            text = "Search the web with privacy controls built in."
+            textSize = 14f
+            setTextColor(secondaryTextColor())
+            setPadding(0, 0, 0, dp(18))
+        })
+
+        val searchRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(6), dp(7), dp(6))
+            background = roundedBackground(surfaceColor(), 18)
+        }
+        searchRow.addView(TextView(this).apply {
+            text = "⌕"
+            textSize = 25f
+            setTextColor(accentColor())
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(dp(34), dp(44)))
+        val searchInput = EditText(this).apply {
+            hint = "Search in " + searchRegistry.active().displayName
+            textSize = 14f
+            setSingleLine(true)
+            setTextColor(primaryTextColor())
+            setHintTextColor(secondaryTextColor())
+            background = null
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            setPadding(dp(5), 0, dp(5), 0)
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEARCH ||
+                    actionId == EditorInfo.IME_ACTION_GO) {
+                    navigate(text.toString())
+                    true
+                } else false
+            }
+        }
+        searchRow.addView(searchInput, LinearLayout.LayoutParams(0, dp(44), 1f))
+        val searchAction = TextView(this).apply {
+            text = "GO"
+            textSize = 12f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(0xFF17212B.toInt())
+            gravity = Gravity.CENTER
+            background = roundedBackground(accentColor(), 13)
+            setPadding(dp(14), 0, dp(14), 0)
+            setOnClickListener { navigate(searchInput.text.toString()) }
+        }
+        searchRow.addView(searchAction, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)
+        ))
+        content.addView(searchRow)
+
+        content.addView(TextView(this).apply {
+            text = "QUICK ACCESS"
+            textSize = 11f
+            letterSpacing = 0.14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(secondaryTextColor())
+            setPadding(dp(2), dp(25), 0, dp(10))
+        })
+
+        fun shortcut(icon: String, title: String, detail: String, action: () -> Unit): LinearLayout {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(9), dp(10), dp(9))
+                background = roundedBackground(surfaceColor(), 17)
+                setOnClickListener { action() }
+            }
+            card.addView(TextView(this).apply {
+                text = icon
+                textSize = 21f
+                setTextColor(accentColor())
+            })
+            card.addView(TextView(this).apply {
+                text = title
+                textSize = 14f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(primaryTextColor())
+            })
+            card.addView(TextView(this).apply {
+                text = detail
+                textSize = 10f
+                setTextColor(secondaryTextColor())
+            })
+            return card
+        }
+
+        val rowOne = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        rowOne.addView(shortcut("G", "Google", "Web search") {
+            navigate("https://www.google.com/")
+        }, LinearLayout.LayoutParams(0, dp(106), 1f).apply { marginEnd = dp(8) })
+        rowOne.addView(shortcut("★", "Bookmarks", "Saved websites") {
+            showSavedItems(dataStore.bookmarks(), "Bookmarks")
+        }, LinearLayout.LayoutParams(0, dp(106), 1f).apply { marginStart = dp(8) })
+        content.addView(rowOne)
+
+        val rowTwo = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(12), 0, 0)
+        }
+        rowTwo.addView(shortcut("↓", "Downloads", "Your saved files") {
+            showDownloads()
+        }, LinearLayout.LayoutParams(0, dp(106), 1f).apply { marginEnd = dp(8) })
+        rowTwo.addView(shortcut("◷", "History", "Recently visited") {
+            showSavedItems(dataStore.history(), "History")
+        }, LinearLayout.LayoutParams(0, dp(106), 1f).apply { marginStart = dp(8) })
+        content.addView(rowTwo)
+
+        val privacyCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(17), dp(18), dp(17))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(accentColor(), 0xFF47558C.toInt())
+            ).apply { cornerRadius = dp(20).toFloat() }
+        }
+        privacyCard.addView(TextView(this).apply {
+            text = "YOUR PRIVACY MATTERS"
+            textSize = 10f
+            letterSpacing = 0.12f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(0xFFFFFFFF.toInt())
+        })
+        privacyCard.addView(TextView(this).apply {
+            text = "Tracking protection is on"
+            textSize = 19f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(0xFFFFFFFF.toInt())
+            setPadding(0, dp(7), 0, dp(3))
+        })
+        privacyCard.addView(TextView(this).apply {
+            text = "Open a private tab when you want a separate, non-persistent browsing session."
+            textSize = 12f
+            setTextColor(0xFFF1F4FA.toInt())
+        })
+        val privateButton = TextView(this).apply {
+            text = "＋  New private tab"
+            textSize = 13f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(0xFF17212B.toInt())
+            gravity = Gravity.CENTER
+            background = roundedBackground(0xFFFFFFFF.toInt(), 13)
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            setOnClickListener { openTab(homeUrl, privateMode = true) }
+        }
+        privacyCard.addView(privateButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(14) })
+        content.addView(privacyCard, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(22) })
+
+        content.addView(TextView(this).apply {
+            text = "BLACK CAT Browser  •  GeckoView"
+            textSize = 10f
+            setTextColor(secondaryTextColor())
+            gravity = Gravity.CENTER
+            setPadding(0, dp(22), 0, 0)
+        })
+        homePanel.removeAllViews()
+        homePanel.addView(content, ScrollView.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+    }
+
+    private fun updateHomeVisibility() {
+        if (!::homePanel.isInitialized || !::navigationBar.isInitialized) return
+        val tab = activeTab()
+        val isHome = tab == null || tab.url.isBlank() || tab.url.equals("about:blank", ignoreCase = true)
+        homePanel.visibility = if (isHome) View.VISIBLE else View.GONE
+        navigationBar.visibility = if (isHome) View.GONE else View.VISIBLE
+        statusButton.visibility = if (isHome) View.GONE else View.VISIBLE
+        if (tab != null) {
+            tab.session.view.visibility = if (isHome) View.GONE else View.VISIBLE
+        }
+        if (isHome) homePanel.bringToFront()
+    }
+
+    private fun navigateHome() {
+        val tab = activeTab()
+        if (tab == null) {
+            openTab(homeUrl)
+            return
+        }
+        runCatching { tab.session.stop() }
+        tab.url = homeUrl
+        tab.title = "New tab"
+        runCatching { tab.session.loadUrl(homeUrl) }
+        updateHomeVisibility()
+        persistOpenTabs()
+    }
+
+    private fun showOnboarding() {
+        var step = 0
+        var selectedAccent = settings.getString("theme_accent", "aqua") ?: "aqua"
+        var selectedMode = settings.getString("theme_mode", "dark") ?: "dark"
+
+        val onboardingRoot = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(20), dp(22), dp(24))
+            setBackgroundColor(pageBackgroundColor())
+        }
+
+        fun finishSetup() {
+            settings.edit()
+                .putString("theme_accent", selectedAccent)
+                .putString("theme_mode", selectedMode)
+                .putBoolean("onboarding_complete", true)
+                .apply()
+            setContentView(browserRoot)
+            window.statusBarColor = pageBackgroundColor()
+            window.navigationBarColor = surfaceColor()
+            restoreOpenTabs()
+        }
+
+        lateinit var renderStep: () -> Unit
+        renderStep = {
+            onboardingRoot.removeAllViews()
+            val topRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            topRow.addView(TextView(this).apply {
+                text = "BLACK CAT  /  SETUP"
+                textSize = 11f
+                letterSpacing = 0.1f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(accentColor())
+            }, LinearLayout.LayoutParams(0, dp(40), 1f))
+            val skip = TextView(this).apply {
+                text = "Skip"
+                textSize = 13f
+                setTextColor(secondaryTextColor())
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(8), dp(4), dp(8))
+                setOnClickListener { finishSetup() }
+            }
+            topRow.addView(skip)
+            onboardingRoot.addView(topRow)
+
+            val progress = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(8), 0, dp(25))
+            }
+            repeat(3) { index ->
+                val line = View(this).apply {
+                    background = roundedBackground(
+                        if (index <= step) accentColor() else raisedSurfaceColor(), 4
+                    )
+                }
+                progress.addView(line, LinearLayout.LayoutParams(0, dp(4), 1f).apply {
+                    marginEnd = if (index == 2) 0 else dp(7)
+                })
+            }
+            onboardingRoot.addView(progress)
+
+            val scroller = ScrollView(this).apply { isFillViewport = true }
+            val page = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+
+            when (step) {
+                0 -> {
+                    page.addView(TextView(this).apply {
+                        text = "Welcome to"
+                        textSize = 19f
+                        setTextColor(secondaryTextColor())
+                    })
+                    page.addView(TextView(this).apply {
+                        text = "BLACK CAT"
+                        textSize = 36f
+                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                        setTextColor(primaryTextColor())
+                        setPadding(0, dp(3), 0, dp(19))
+                    })
+                    val hero = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(20), dp(24), dp(20), dp(24))
+                        background = GradientDrawable(
+                            GradientDrawable.Orientation.TL_BR,
+                            intArrayOf(accentColor(), 0xFF47558C.toInt())
+                        ).apply { cornerRadius = dp(22).toFloat() }
+                    }
+                    hero.addView(TextView(this).apply {
+                        text = "Your private browser is here."
+                        textSize = 25f
+                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                        setTextColor(0xFFFFFFFF.toInt())
+                    })
+                    hero.addView(TextView(this).apply {
+                        text = "Browse with more control, fewer distractions and a look that feels like yours."
+                        textSize = 15f
+                        setTextColor(0xFFF2F5FB.toInt())
+                        setPadding(0, dp(12), 0, 0)
+                    })
+                    page.addView(hero)
+                    page.addView(TextView(this).apply {
+                        text = "A fresh start page, private tabs, saved sites and downloads — all in one browser."
+                        textSize = 15f
+                        setTextColor(secondaryTextColor())
+                        setPadding(0, dp(24), 0, 0)
+                    })
+                }
+                1 -> {
+                    page.addView(TextView(this).apply {
+                        text = "Browse with confidence"
+                        textSize = 27f
+                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                        setTextColor(primaryTextColor())
+                    })
+                    page.addView(TextView(this).apply {
+                        text = "These privacy controls are already part of BLACK CAT."
+                        textSize = 14f
+                        setTextColor(secondaryTextColor())
+                        setPadding(0, dp(7), 0, dp(18))
+                    })
+                    val features = listOf(
+                        "◉" to ("Private tabs" to "Private sessions are kept out of normal history and saved tab backups."),
+                        "⬡" to ("Tracking protection" to "GeckoView tracking protection is enabled for browser sessions."),
+                        "⌁" to ("Permission safety" to "Camera and microphone permission requests are denied by the browser engine."),
+                        "⌫" to ("Clear browsing data" to "Clear browser history and website data from the browser menu.")
+                    )
+                    features.forEach { (icon, details) ->
+                        val card = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            setPadding(dp(15), dp(14), dp(15), dp(14))
+                            background = roundedBackground(surfaceColor(), 17)
+                        }
+                        card.addView(TextView(this).apply {
+                            text = icon
+                            textSize = 23f
+                            setTextColor(accentColor())
+                            gravity = Gravity.CENTER
+                        }, LinearLayout.LayoutParams(dp(42), dp(48)))
+                        val textColumn = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setPadding(dp(10), 0, 0, 0)
+                        }
+                        textColumn.addView(TextView(this).apply {
+                            text = details.first
+                            textSize = 15f
+                            setTypeface(typeface, android.graphics.Typeface.BOLD)
+                            setTextColor(primaryTextColor())
+                        })
+                        textColumn.addView(TextView(this).apply {
+                            text = details.second
+                            textSize = 12f
+                            setTextColor(secondaryTextColor())
+                            setPadding(0, dp(3), 0, 0)
+                        })
+                        card.addView(textColumn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                        page.addView(card, LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = dp(10) })
+                    }
+                }
+                else -> {
+                    page.addView(TextView(this).apply {
+                        text = "Set your vibe"
+                        textSize = 29f
+                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                        setTextColor(primaryTextColor())
+                    })
+                    page.addView(TextView(this).apply {
+                        text = "Pick a theme that matches your mood."
+                        textSize = 14f
+                        setTextColor(secondaryTextColor())
+                        setPadding(0, dp(7), 0, dp(20))
+                    })
+                    val modes = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                    }
+                    listOf("dark", "light").forEach { mode ->
+                        val pill = TextView(this).apply {
+                            text = if (mode == "dark") "Dark" else "Light"
+                            textSize = 14f
+                            gravity = Gravity.CENTER
+                            setTypeface(typeface, android.graphics.Typeface.BOLD)
+                            setTextColor(if (selectedMode == mode) 0xFF17212B.toInt() else primaryTextColor())
+                            background = roundedBackground(
+                                if (selectedMode == mode) accentColor() else surfaceColor(), 18
+                            )
+                            setOnClickListener {
+                                selectedMode = mode
+                                renderStep()
+                            }
+                        }
+                        modes.addView(pill, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                            marginEnd = dp(8)
+                        })
+                    }
+                    page.addView(modes)
+
+                    val colors = listOf(
+                        "aqua" to ("Aqua" to 0xFF65B6C2.toInt()),
+                        "sky" to ("Sky" to 0xFF43B9F0.toInt()),
+                        "twilight" to ("Twilight" to 0xFFB47BE8.toInt()),
+                        "sunset" to ("Sunset" to 0xFFF05A9A.toInt()),
+                        "lava" to ("Lava" to 0xFFFF795C.toInt()),
+                        "obsidian" to ("Obsidian" to 0xFFD7DCE8.toInt())
+                    )
+                    colors.chunked(2).forEach { pair ->
+                        val row = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            setPadding(0, dp(11), 0, 0)
+                        }
+                        pair.forEach { (id, choice) ->
+                            val swatch = TextView(this).apply {
+                                text = "●   " + choice.first +
+                                    if (selectedAccent == id) "   ✓" else ""
+                                textSize = 14f
+                                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                                setTextColor(if (isLightAppearance()) 0xFF17212B.toInt() else 0xFFF7F8FC.toInt())
+                                background = roundedBackground(
+                                    if (selectedAccent == id) choice.second else surfaceColor(), 15
+                                )
+                                gravity = Gravity.CENTER_VERTICAL
+                                setPadding(dp(13), 0, dp(8), 0)
+                                setOnClickListener {
+                                    selectedAccent = id
+                                    renderStep()
+                                }
+                            }
+                            row.addView(swatch, LinearLayout.LayoutParams(0, dp(58), 1f).apply {
+                                if (row.childCount == 0) marginEnd = dp(8) else marginStart = dp(8)
+                            })
+                        }
+                        page.addView(row)
+                    }
+                }
+            }
+
+            scroller.addView(page)
+            onboardingRoot.addView(scroller, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+            ))
+
+            val continueButton = Button(this).apply {
+                text = if (step == 2) "Start browsing" else "Continue"
+                isAllCaps = false
+                textSize = 16f
+                setTextColor(0xFF17212B.toInt())
+                background = roundedBackground(accentColor(), 18)
+                setOnClickListener {
+                    if (step < 2) {
+                        step += 1
+                        renderStep()
+                    } else {
+                        finishSetup()
+                    }
+                }
+            }
+            onboardingRoot.addView(continueButton, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(58)
+            ).apply { topMargin = dp(12) })
+        }
+
+        renderStep()
+        setContentView(onboardingRoot)
+    }
+
+    private fun showAppSettings() {
+        val options = arrayOf(
+            "Appearance • accent colors",
+            "Light / dark mode",
+            "Privacy & security",
+            "Search engine",
+            "Bookmarks",
+            "History",
+            "Downloads",
+            "Export encrypted backup",
+            "Import encrypted backup",
+            "Clear browsing data"
+        )
+        android.app.AlertDialog.Builder(this)
+            .setTitle("BLACK CAT Settings")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> showAppearanceSettings()
+                    1 -> showThemeModeSettings()
+                    2 -> showPrivacySettings()
+                    3 -> showSearchSettings()
+                    4 -> showSavedItems(dataStore.bookmarks(), "Bookmarks")
+                    5 -> showSavedItems(dataStore.history(), "History")
+                    6 -> showDownloads()
+                    7 -> showBackupExportDialog()
+                    8 -> showBackupImportDialog()
+                    9 -> confirmClearAllBrowsingData()
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showAppearanceSettings() {
+        val names = arrayOf("Aqua", "Sky", "Twilight", "Sunset", "Lava", "Obsidian")
+        val ids = arrayOf("aqua", "sky", "twilight", "sunset", "lava", "obsidian")
+        val selected = ids.indexOf(settings.getString("theme_accent", "aqua")).coerceAtLeast(0)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Choose accent color")
+            .setSingleChoiceItems(names, selected) { dialog, which ->
+                settings.edit().putString("theme_accent", ids[which]).apply()
+                dialog.dismiss()
+                recreate()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showThemeModeSettings() {
+        val modes = arrayOf("Dark", "Light")
+        val ids = arrayOf("dark", "light")
+        val selected = ids.indexOf(settings.getString("theme_mode", "dark")).coerceAtLeast(0)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Choose appearance")
+            .setSingleChoiceItems(modes, selected) { dialog, which ->
+                settings.edit().putString("theme_mode", ids[which]).apply()
+                dialog.dismiss()
+                recreate()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showPrivacySettings() {
+        val items = arrayOf(
+            "Tracking protection is enabled",
+            "Open a new private tab",
+            "Clear browsing data",
+            "Export encrypted backup",
+            "Import encrypted backup"
+        )
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Privacy & security")
+            .setMessage("BLACK CAT uses GeckoView tracking protection. Private tabs are not added to regular history or tab backups.")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> Toast.makeText(this, "Tracking protection is enabled for GeckoView sessions.", Toast.LENGTH_LONG).show()
+                    1 -> openTab(homeUrl, privateMode = true)
+                    2 -> confirmClearAllBrowsingData()
+                    3 -> showBackupExportDialog()
+                    4 -> showBackupImportDialog()
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun activeTab(): BrowserTab? = tabs.getOrNull(activeIndex)
@@ -254,7 +920,7 @@ class MainActivity : ComponentActivity() {
                 runOnUiThreadIfAlive {
                     if (tabs.none { it.id == target.id }) return@runOnUiThreadIfAlive
                     target.url = url
-                    if (activeTab()?.id == target.id) addressBar.setText(url)
+                    if (activeTab()?.id == target.id) { addressBar.setText(url); updateHomeVisibility() }
                     if (!target.isPrivate) {
                         dataStore.addHistory(url)
                         if (activeTab()?.id == target.id) settings.edit().putString("last_url", url).apply()
@@ -435,6 +1101,7 @@ class MainActivity : ComponentActivity() {
         statusButton.text = "BLACK CAT • $engineName"
         backButton.isEnabled = tab.session.canGoBack
         forwardButton.isEnabled = tab.session.canGoForward
+        updateHomeVisibility()
         persistOpenTabs()
     }
 
@@ -463,6 +1130,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun navigate(input: String) {
+        homePanel.visibility = View.GONE
+        navigationBar.visibility = View.VISIBLE
+        statusButton.visibility = View.VISIBLE
+        activeTab()?.session?.view?.visibility = View.VISIBLE
         when (val result = OmniboxResolver.resolve(input, searchRegistry.active())) {
             is OmniboxResult.Navigate -> activeTab()?.session?.loadUrl(result.url)
                 ?: openTab(result.url)
@@ -528,7 +1199,7 @@ class MainActivity : ComponentActivity() {
             "New tab", "New private tab", "Tabs", "Bookmarks", "History", "Downloads",
             "Find in page", "Save page as PDF", "Print page",
             "Export encrypted backup", "Import encrypted backup",
-            "Search engine", "Rendering engine", "Clear all browsing data"
+            "Search engine", "Rendering engine", "Clear all browsing data", "Settings & appearance"
         )
         android.app.AlertDialog.Builder(this)
             .setTitle("BLACK CAT Browser")
@@ -548,6 +1219,7 @@ class MainActivity : ComponentActivity() {
                     11 -> showSearchSettings()
                     12 -> showEngineSettings()
                     13 -> confirmClearAllBrowsingData()
+                    14 -> showAppSettings()
                 }
             }.show()
     }
