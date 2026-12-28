@@ -496,7 +496,7 @@ class MainActivity : ComponentActivity() {
             setPadding(0, dp(22), 0, 0)
         })
         homePanel.removeAllViews()
-        homePanel.addView(content, ScrollView.LayoutParams(
+        homePanel.addView(content, ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ))
     }
