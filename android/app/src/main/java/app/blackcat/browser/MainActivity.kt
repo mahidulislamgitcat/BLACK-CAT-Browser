@@ -514,6 +514,14 @@ class MainActivity : ComponentActivity() {
         if (isHome) homePanel.bringToFront()
     }
 
+    private fun ensureHomePanelAttached() {
+        if (::homePanel.isInitialized && ::pageHost.isInitialized && homePanel.parent == null) {
+            pageHost.addView(homePanel, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+            ))
+        }
+    }
+
     private fun navigateHome() {
         val tab = activeTab()
         if (tab == null) {
@@ -1052,6 +1060,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         pageHost.removeAllViews()
+        ensureHomePanelAttached()
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -1069,6 +1078,7 @@ class MainActivity : ComponentActivity() {
             setOnClickListener {
                 // Drop the error panel first; a successful retry would otherwise leave it behind the new view.
                 pageHost.removeAllViews()
+        ensureHomePanelAttached()
                 openTab(retryUrl)
             }
         }
@@ -1681,6 +1691,7 @@ class MainActivity : ComponentActivity() {
                             tabs.clear()
                             activeIndex = -1
                             pageHost.removeAllViews()
+        ensureHomePanelAttached()
                             if (dataStore.openTabs().isNotEmpty()) restoreOpenTabs() else {
                                 settings.edit().putString("last_url", homeUrl).apply()
                                 openTab(homeUrl)
@@ -1838,6 +1849,7 @@ class MainActivity : ComponentActivity() {
         tabs.clear()
         activeIndex = -1
         pageHost.removeAllViews()
+        ensureHomePanelAttached()
 
         val privacyController = engineRegistry.available()
             .firstOrNull { it.id == "gecko" } as? BrowserPrivacyController
