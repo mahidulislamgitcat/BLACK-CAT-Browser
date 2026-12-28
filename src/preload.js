@@ -25,8 +25,5 @@ contextBridge.exposeInMainWorld('browserAPI', {
   removeDownload: (id) => ipcRenderer.invoke('browser:remove-download', id),
   clearSiteData: () => ipcRenderer.invoke('browser:clear-site-data'),
   openDevTools: () => ipcRenderer.invoke('browser:open-devtools'),
-  onState: (callback) => ipcRenderer.on('browser:state', (_event, state) => callback(state)),
-  onFocusAddress: (callback) => ipcRenderer.on('browser:focus-address', callback),
-  onShowFind: (callback) => ipcRenderer.on('browser:show-find', callback),
-  onOpenPanel: (callback) => ipcRenderer.on('browser:open-panel', (_event, name) => callback(name))
+  onState: (callback) => ipcRenderer.on('browser:state', (_event, state) => callback(state))
 });

@@ -40,4 +40,33 @@ class OmniboxResolverTest {
     @Test fun fileSchemeIsRejected() {
         assertTrue(OmniboxResolver.resolve("file:///etc/passwd", google) is OmniboxResult.Invalid)
     }
+
+    @Test fun unsupportedSchemesAreRejectedInsteadOfSearched() {
+        assertTrue(OmniboxResolver.resolve("ftp://example.com/file", google) is OmniboxResult.Invalid)
+        assertTrue(OmniboxResolver.resolve("intent://example.com", google) is OmniboxResult.Invalid)
+        assertTrue(OmniboxResolver.resolve("data:text/html,hello", google) is OmniboxResult.Invalid)
+    }
+
+    @Test fun colonAfterWordsWithSpaceIsSearched() {
+        val result = OmniboxResolver.resolve("Python: list comprehensions", google)
+        assertTrue(result is OmniboxResult.Search)
+    }
+
+    @Test fun malformedHttpAddressesAreRejected() {
+        assertTrue(OmniboxResolver.resolve("https://", google) is OmniboxResult.Invalid)
+        assertTrue(OmniboxResolver.resolve("http://user:password@example.com", google) is OmniboxResult.Invalid)
+        assertTrue(OmniboxResolver.resolve("https://example.com:99999", google) is OmniboxResult.Invalid)
+        assertTrue(OmniboxResolver.resolve("https://127.0.0.999", google) is OmniboxResult.Invalid)
+    }
+
+    @Test fun localAndIpv4HostsAreRecognized() {
+        assertEquals(
+            OmniboxResult.Navigate("https://localhost:8080"),
+            OmniboxResolver.resolve("localhost:8080", google)
+        )
+        assertEquals(
+            OmniboxResult.Navigate("https://192.168.1.20"),
+            OmniboxResolver.resolve("192.168.1.20", google)
+        )
+    }
 }

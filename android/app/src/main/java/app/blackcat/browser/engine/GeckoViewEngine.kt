@@ -53,7 +53,7 @@ class GeckoViewEngine : BrowserEngine, BrowserPrivacyController {
 
 private class GeckoViewSession(
     private val context: Context,
-    runtime: GeckoRuntime,
+    private val runtime: GeckoRuntime,
     private val callbacks: EngineCallbacks,
     private val privateMode: Boolean
 ) : BrowserEngineSession {
@@ -64,7 +64,8 @@ private class GeckoViewSession(
             .useTrackingProtection(true)
             .build()
     )
-    private var lastUrl: String? = null
+    private var lastUrl: String = "about:blank"
+    private var recoveredContentCrash = false
     private var backAvailable = false
     private var forwardAvailable = false
     private var destroyed = false
@@ -152,13 +153,22 @@ private class GeckoViewSession(
 
             override fun onPageStop(session: GeckoSession, success: Boolean) {
                 callbacks.onLoadingChanged(false)
-                if (!success) callbacks.onPageError("The page could not be loaded.")
+                if (success) recoveredContentCrash = false
+                else callbacks.onPageError("The page could not be loaded.")
             }
         }
 
         session.contentDelegate = object : GeckoSession.ContentDelegate {
             override fun onTitleChange(session: GeckoSession, title: String?) {
                 if (!title.isNullOrBlank()) callbacks.onTitleChanged(title)
+            }
+
+            override fun onCrash(session: GeckoSession) {
+                recoverAfterContentProcessExit("The webpage process crashed.")
+            }
+
+            override fun onKill(session: GeckoSession) {
+                recoverAfterContentProcessExit("The webpage process was stopped by Android.")
             }
 
             override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
@@ -206,12 +216,40 @@ private class GeckoViewSession(
     override val canGoBack: Boolean get() = backAvailable
     override val canGoForward: Boolean get() = forwardAvailable
 
-    override fun loadUrl(url: String) { if (!destroyed) session.loadUri(url) }
-    override fun goBack() { if (!destroyed) session.goBack() }
-    override fun goForward() { if (!destroyed) session.goForward() }
-    override fun reload() { if (!destroyed) session.reload() }
-    override fun stop() { if (!destroyed) session.stop() }
-    override fun setActive(active: Boolean) { if (!destroyed) session.setActive(active) }
+    private fun recoverAfterContentProcessExit(reason: String) {
+        if (destroyed) return
+        callbacks.onLoadingChanged(false)
+        if (recoveredContentCrash) {
+            callbacks.onPageError(reason + " The page process stopped again. Close this tab or reload it manually.")
+            return
+        }
+        recoveredContentCrash = true
+        val restoreUrl = lastUrl
+        runCatching {
+            runCatching { geckoView.releaseSession() }
+            session.open(runtime)
+            geckoView.setSession(session)
+            session.loadUri(restoreUrl)
+        }.onSuccess {
+            callbacks.onPageError(reason + " BLACK CAT is restoring this page.")
+        }.onFailure { error ->
+            callbacks.onPageError("The webpage process could not be restarted: " + (error.localizedMessage ?: "unknown error"))
+        }
+    }
+
+    override fun loadUrl(url: String) {
+        if (destroyed) return
+        lastUrl = url
+        session.loadUri(url)
+    }
+
+    override fun goBack() { if (!destroyed && session.isOpen) runCatching { session.goBack() } }
+    override fun goForward() { if (!destroyed && session.isOpen) runCatching { session.goForward() } }
+    override fun reload() { if (!destroyed && session.isOpen) runCatching { session.reload() } }
+    override fun stop() { if (!destroyed && session.isOpen) runCatching { session.stop() } }
+    override fun setActive(active: Boolean) {
+        if (!destroyed && session.isOpen) runCatching { session.setActive(active) }
+    }
 
     override fun findInPage(
         query: String?,
@@ -299,7 +337,8 @@ private class GeckoViewSession(
     override fun destroy() {
         if (destroyed) return
         destroyed = true
-        session.close()
+        runCatching { geckoView.releaseSession() }
+        if (session.isOpen) runCatching { session.close() }
     }
 
     companion object {

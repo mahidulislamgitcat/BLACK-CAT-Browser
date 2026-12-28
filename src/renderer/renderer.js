@@ -23,7 +23,12 @@ function renderTabs() {
 }
 function renderToolbar() {
   const tab = active();
-  $('address').value = tab?.url && tab.url !== 'about:blank' ? tab.url : '';
+  // Do not overwrite what the user is typing; download progress and other state
+  // updates re-render the toolbar many times per second.
+  const address = $('address');
+  if (document.activeElement !== address) {
+    address.value = tab?.url && tab.url !== 'about:blank' ? tab.url : '';
+  }
   $('back').disabled = !tab?.canGoBack;
   $('forward').disabled = !tab?.canGoForward;
   $('reload').textContent = tab?.loading ? '×' : '↻';
@@ -118,7 +123,4 @@ document.addEventListener('keydown', (e) => {
   else if (e.altKey && e.key === 'ArrowRight') api.forward();
 });
 api.onState((next) => { state = next; render(); if (!$('panel').hidden) { const title = $('panel-title').textContent; if (title === 'History') panel('history'); else if (title === 'Downloads') panel('downloads'); else if (title === 'Bookmarks') panel('bookmarks'); } });
-api.onFocusAddress(() => { $('address').focus(); $('address').select(); });
-api.onShowFind(() => { $('find-bar').hidden = false; $('find-input').focus(); });
-api.onOpenPanel((name) => panel(name));
 api.getState().then((next) => { state = next; render(); }).catch(() => toast('Could not initialize browser UI'));

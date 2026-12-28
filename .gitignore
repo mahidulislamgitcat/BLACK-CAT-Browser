@@ -1,0 +1,28 @@
+# Node / Electron
+node_modules/
+release/
+
+# Android build output and local machine configuration
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.iml
+
+# Signing material must never be committed (see docs/ANDROID_RELEASE.md)
+*.jks
+*.keystore
+*.jks.base64
+*.keystore.base64
+
+# Local CI and packaging output
+android-ci-diagnostics/
+android-release-apks/
+android-release-signing.txt
+BLACK-CAT-Browser-source.zip
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/

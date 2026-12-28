@@ -5,12 +5,12 @@
 - Find in page uses GeckoSession.getFinder().find(), with Next and Previous actions and GeckoView-managed highlighted matches.
 - Closing the find dialog clears highlighted matches.
 - Save page as PDF uses GeckoSession.saveAsPdf() and Android's Storage Access Framework file picker.
-- Print page generates a PDF from GeckoView and opens the Android system print dialog using PrintManager and GeckoViewPrintDocumentAdapter.
+- Print page generates a PDF from GeckoView and opens the Android system print dialog using PrintManager and the app's own PdfStreamPrintAdapter.
 - PDF documents loaded as pages continue to use GeckoView's built-in PDF viewing capability.
 
 ## Architecture boundary
 
-The browser UI calls only the engine-neutral BrowserEngineSession methods: findInPage, clearFindMatches, saveAsPdf and printPage. GeckoSession, SessionFinder, GeckoViewPrintDocumentAdapter and PrintManager integration remain inside the Gecko adapter.
+The browser UI calls only the engine-neutral BrowserEngineSession methods: findInPage, clearFindMatches, saveAsPdf and printPage. GeckoSession, SessionFinder and saveAsPdf integration remain inside the Gecko adapter; PrintManager use and PdfStreamPrintAdapter are app-owned platform code.
 
 ## Data handling
 
@@ -28,7 +28,7 @@ The browser UI calls only the engine-neutral BrowserEngineSession methods: findI
 
 ## Validation
 
-The implementation relies on GeckoView SessionFinder and saveAsPdf APIs and the Android PrintManager. Build validation and physical-device tests are required before treating this phase as complete.
+The implementation relies on GeckoView SessionFinder and saveAsPdf APIs and the Android PrintManager. It does not use GeckoViewPrintDocumentAdapter. Build validation and physical-device tests are required before treating this phase as complete.
 
 ## Build
 

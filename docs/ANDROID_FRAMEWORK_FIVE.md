@@ -4,6 +4,7 @@
 
 - The browser stores a minimal snapshot of up to 20 open non-private tabs: URL, title and selected-tab state.
 - At startup, the saved tabs are recreated and the previously selected non-private tab becomes active.
+- Only the selected tab loads at startup. Other restored tabs stay unloaded until the user switches to them, so restoring 20 tabs does not start 20 page loads at once.
 - Private tabs are omitted from saved snapshots and therefore are not reopened after app restart.
 - Tab snapshots are updated on navigation, title updates, tab selection, tab creation/closing and Activity stop.
 - Android back handling first asks GeckoSession to process web-content close watchers (for example, a page dialog); if unhandled, browser navigation/close behavior is applied.
