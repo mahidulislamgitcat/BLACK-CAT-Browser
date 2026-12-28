@@ -191,6 +191,13 @@ class MainActivity : ComponentActivity() {
             }
         }
         navigationBar.addView(addressBar, LinearLayout.LayoutParams(0, dp(48), 1f))
+        forwardButton = chromeButton("›") { activeTab()?.session?.goForward() }.apply {
+            contentDescription = "Go forward"
+        }
+        navigationBar.addView(
+            forwardButton,
+            LinearLayout.LayoutParams(dp(38), dp(46)).apply { marginStart = dp(5) }
+        )
         navigationBar.addView(
             chromeButton("↻") { activeTab()?.session?.reload() }.apply {
                 contentDescription = "Reload page"
@@ -259,9 +266,6 @@ class MainActivity : ComponentActivity() {
         backButton = bottomAction("‹", "Back") {
             activeTab()?.session?.goBack()
         }.apply { contentDescription = "Go back" }
-        forwardButton = chromeButton("›") { activeTab()?.session?.goForward() }.apply {
-            contentDescription = "Go forward"
-        }
         tabsButton = bottomAction("▢", "Tabs") { showTabs() }.apply {
             contentDescription = "Show open tabs"
         }
@@ -956,8 +960,7 @@ class MainActivity : ComponentActivity() {
                     target.title = title
                     if (!target.isPrivate) persistOpenTabs()
                     if (activeTab()?.id == target.id) {
-                        tabsButton.text = (if (target.isPrivate) "Private • " else "") +
-                            "Tab " + (activeIndex + 1) + " / " + tabs.size + " • " + title.take(24)
+                        tabsButton.text = "▢\n" + tabs.size.toString()
                     }
                 }
             }
@@ -1095,7 +1098,7 @@ class MainActivity : ComponentActivity() {
         }
         addressBar.setText(tab.url)
         addressBar.hint = if (tab.isPrivate) "Private browsing" else "Search or enter website"
-        tabsButton.text = "${if (tab.isPrivate) "Private • " else ""}Tab ${activeIndex + 1} / ${tabs.size}"
+        tabsButton.text = "▢\n" + tabs.size.toString()
         val engineName = engineRegistry.available().firstOrNull { it.id == tab.engineId }?.displayName
             ?: tab.engineId
         statusButton.text = "BLACK CAT • $engineName"
@@ -1130,18 +1133,25 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun navigate(input: String) {
+        when (val result = OmniboxResolver.resolve(input, searchRegistry.active())) {
+            is OmniboxResult.Navigate -> {
+                prepareForPageNavigation()
+                activeTab()?.session?.loadUrl(result.url) ?: openTab(result.url)
+            }
+            is OmniboxResult.Search -> {
+                prepareForPageNavigation()
+                activeTab()?.session?.loadUrl(result.url) ?: openTab(result.url)
+            }
+            is OmniboxResult.Invalid ->
+                Toast.makeText(this, result.reason, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun prepareForPageNavigation() {
         homePanel.visibility = View.GONE
         navigationBar.visibility = View.VISIBLE
         statusButton.visibility = View.VISIBLE
         activeTab()?.session?.view?.visibility = View.VISIBLE
-        when (val result = OmniboxResolver.resolve(input, searchRegistry.active())) {
-            is OmniboxResult.Navigate -> activeTab()?.session?.loadUrl(result.url)
-                ?: openTab(result.url)
-            is OmniboxResult.Search -> activeTab()?.session?.loadUrl(result.url)
-                ?: openTab(result.url)
-            is OmniboxResult.Invalid ->
-                Toast.makeText(this, result.reason, Toast.LENGTH_SHORT).show()
-        }
     }
 
     private fun bookmarkCurrentPage() {
