@@ -1,1 +1,1 @@
-Trigger complete source ZIP reconstruction from the staged binary parts.
+Trigger validated full source ZIP import on main; workflow files preserved for privileged API update.
