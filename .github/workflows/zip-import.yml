@@ -23,7 +23,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cat .bootstrap/zip.part-* | base64 --decode > "$RUNNER_TEMP/BLACK-CAT-Browser.zip"
+          cat .bootstrap/zip.part-* > "$RUNNER_TEMP/BLACK-CAT-Browser.zip"
           unzip -t "$RUNNER_TEMP/BLACK-CAT-Browser.zip"
           mkdir -p "$RUNNER_TEMP/blackcat-source"
           unzip -q "$RUNNER_TEMP/BLACK-CAT-Browser.zip" -d "$RUNNER_TEMP/blackcat-source"
