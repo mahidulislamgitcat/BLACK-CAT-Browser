@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: black-cat-\${{ github.workflow }}-\${{ github.event.pull_request.number || github.ref }}
+  group: black-cat-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -35,9 +35,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      ANDROID_BUILD_NUMBER: \${{ github.run_number }}
+      ANDROID_BUILD_NUMBER: ${{ github.run_number }}
     outputs:
-      signed: \${{ steps.signing.outputs.ready }}
+      signed: ${{ steps.signing.outputs.ready }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -48,7 +48,7 @@ jobs:
         with:
           packages: 'platform-tools'
       - name: Install Android SDK 36
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+        run: sdkmanager "platform-tools" "build-tools;36.0.0"
       - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '8.13'
@@ -56,10 +56,10 @@ jobs:
         id: signing
         shell: bash
         env:
-          ANDROID_KEYSTORE_BASE64: \${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: \${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: \${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: \${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [[ -n "$ANDROID_KEYSTORE_BASE64" && -n "$ANDROID_KEYSTORE_PASSWORD" && -n "$ANDROID_KEY_ALIAS" && -n "$ANDROID_KEY_PASSWORD" ]]; then
             echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/blackcat-release.jks"
@@ -88,10 +88,10 @@ jobs:
         id: android-tests
         uses: reactivecircus/android-emulator-runner@v2.38.0
         env:
-          ANDROID_KEYSTORE_PATH: \${{ steps.signing.outputs.ready == 'true' && format('{0}/blackcat-release.jks', runner.temp) || '' }}
-          ANDROID_KEYSTORE_PASSWORD: \${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: \${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: \${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.ready == 'true' && format('{0}/blackcat-release.jks', runner.temp) || '' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         with:
           api-level: 35
           target: google_apis
@@ -104,10 +104,10 @@ jobs:
 
       - name: Build optimized Android App Bundle
         env:
-          ANDROID_KEYSTORE_PATH: \${{ steps.signing.outputs.ready == 'true' && format('{0}/blackcat-release.jks', runner.temp) || '' }}
-          ANDROID_KEYSTORE_PASSWORD: \${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: \${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: \${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.ready == 'true' && format('{0}/blackcat-release.jks', runner.temp) || '' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           # bundleRelease intentionally runs separately: Play generates ABI splits.
           gradle -p android --no-daemon bundleRelease
@@ -126,7 +126,7 @@ jobs:
           # AGP writes ABI labels in uppercase (for example X86_64). Match
           # case-insensitively and copy to stable lowercase artifact names.
           for abi in arm64-v8a armeabi-v7a; do
-            source_apk="$(find "$apk_root" -type f -iname "*\${abi}*release*.apk" -print -quit)"
+            source_apk="$(find "$apk_root" -type f -iname "*${abi}*release*.apk" -print -quit)"
             if [[ -z "$source_apk" || ! -s "$source_apk" ]]; then
               echo "Missing non-empty release APK for ABI: $abi" >&2
               echo "APK files found:" >&2
@@ -134,7 +134,7 @@ jobs:
               exit 1
             fi
 
-            artifact_apk="$artifact_dir/app-\${abi}-release.apk"
+            artifact_apk="$artifact_dir/app-${abi}-release.apk"
             cp "$source_apk" "$artifact_apk"
             "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$artifact_apk"
             echo "Verified $source_apk -> $artifact_apk"
@@ -142,7 +142,7 @@ jobs:
       - name: Write signing status
         shell: bash
         run: |
-          if [[ "\${{ steps.signing.outputs.ready }}" == "true" ]]; then
+          if [[ "${{ steps.signing.outputs.ready }}" == "true" ]]; then
             echo "Signed using the configured persistent Android release keystore." > android-release-signing.txt
           else
             echo "DEBUG-SIGNED TEST BUILD. This APK can be freshly installed, but this temporary runner key is not stable for upgrades or Play Store distribution. Configure all Android signing secrets for persistent production signing." > android-release-signing.txt
@@ -183,7 +183,7 @@ jobs:
           retention-days: 14
 
   desktop-packages:
-    name: Desktop package — \${{ matrix.os }}
+    name: Desktop package — ${{ matrix.os }}
     needs: desktop-tests
     strategy:
       fail-fast: false
@@ -198,7 +198,7 @@ jobs:
           - os: macos-latest
             artifact: black-cat-macos
             command: desktop
-    runs-on: \${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -216,7 +216,7 @@ jobs:
       - name: Upload desktop package
         uses: actions/upload-artifact@v7
         with:
-          name: \${{ matrix.artifact }}
+          name: ${{ matrix.artifact }}
           path: release/*
           if-no-files-found: error
           retention-days: 30
