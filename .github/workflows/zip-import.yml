@@ -34,7 +34,10 @@ jobs:
           set -euo pipefail
           find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
           cp -a "$RUNNER_TEMP/blackcat-source/." .
-          rm -rf .bootstrap .github/workflows/zip-import.yml
+          # Keep workflow files unchanged in this bot-authenticated commit; GitHub App API
+          # will apply the archive's workflow content separately with the required permission.
+          git checkout -- .github/workflows/black-cat.yml .github/workflows/zip-import.yml .github/workflows/cleanup-non-main-branches.yml
+          rm -rf .bootstrap
           git add -A
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
