@@ -69,6 +69,9 @@ jobs:
             echo "ready=false" >> "$GITHUB_OUTPUT"
             echo "Production signing secrets are incomplete; release APK will use the runner debug key for install testing."
           fi
+      # Without production secrets the APK is signed with ~/.android/debug.keystore. A hosted
+      # runner creates a new one for every job, so a new build cannot be installed over an older
+      # one ("App not installed"). Caching the keystore keeps the key the same across runs.
       - name: Restore stable debug signing key
         if: steps.signing.outputs.ready != 'true'
         uses: actions/cache@v4
@@ -106,6 +109,7 @@ jobs:
           ANDROID_KEY_ALIAS: \${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: \${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          # bundleRelease intentionally runs separately: Play generates ABI splits.
           gradle -p android --no-daemon bundleRelease
           echo "Release APK sizes:"
           find android/app/build/outputs/apk/release -name 'app-*-release.apk' -exec du -h {} \;
@@ -118,6 +122,9 @@ jobs:
           apk_root="android/app/build/outputs/apk"
           artifact_dir="android-release-apks"
           mkdir -p "$artifact_dir"
+
+          # AGP writes ABI labels in uppercase (for example X86_64). Match
+          # case-insensitively and copy to stable lowercase artifact names.
           for abi in arm64-v8a armeabi-v7a; do
             source_apk="$(find "$apk_root" -type f -iname "*\${abi}*release*.apk" -print -quit)"
             if [[ -z "$source_apk" || ! -s "$source_apk" ]]; then
@@ -126,6 +133,7 @@ jobs:
               find "$apk_root" -type f -name '*.apk' -print | sort >&2 || true
               exit 1
             fi
+
             artifact_apk="$artifact_dir/app-\${abi}-release.apk"
             cp "$source_apk" "$artifact_apk"
             "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$artifact_apk"
