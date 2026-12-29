@@ -1990,7 +1990,6 @@ class MainActivity : ComponentActivity() {
             row.addView(control, LinearLayout.LayoutParams(dp(78), dp(58)))
             row.setOnClickListener { control.isChecked = !control.isChecked }
             content.addView(row)
-            addDivider()
         }
 
         fun addCheckbox(title: String, summary: String, key: String, defaultValue: Boolean) {
@@ -2022,7 +2021,6 @@ class MainActivity : ComponentActivity() {
             addDivider()
         }
 
-        section("Wallpapers", 8)
         val wallpaperNames = arrayOf("Midnight", "Violet glow", "Ocean blue")
         val wallpaperKeys = arrayOf("midnight", "violet", "ocean")
         fun wallpaperPalette(key: String): IntArray = when (key) {
@@ -2073,7 +2071,6 @@ class MainActivity : ComponentActivity() {
         content.addView(wallpaperRow, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ))
-        addDivider()
 
         addSwitch("Shortcuts", "Show quick-access tiles on the home page.",
             "homepage_shortcuts_enabled", true)
