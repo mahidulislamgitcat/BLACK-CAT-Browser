@@ -1215,33 +1215,265 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showBrowserMenu() {
-        val items = arrayOf(
-            "New tab", "New private tab", "Tabs", "Bookmarks", "History", "Downloads",
-            "Find in page", "Save page as PDF", "Print page",
-            "Export encrypted backup", "Import encrypted backup",
-            "Search engine", "Rendering engine", "Clear all browsing data", "Settings & appearance"
-        )
-        android.app.AlertDialog.Builder(this)
-            .setTitle("BLACK CAT Browser")
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> openTab(homeUrl)
-                    1 -> openTab(homeUrl, privateMode = true)
-                    2 -> showTabs()
-                    3 -> showSavedItems(dataStore.bookmarks(), "Bookmarks")
-                    4 -> showSavedItems(dataStore.history(), "History")
-                    5 -> showDownloads()
-                    6 -> showFindInPage()
-                    7 -> saveCurrentPageAsPdf()
-                    8 -> printCurrentPage()
-                    9 -> showBackupExportDialog()
-                    10 -> showBackupImportDialog()
-                    11 -> showSearchSettings()
-                    12 -> showEngineSettings()
-                    13 -> confirmClearAllBrowsingData()
-                    14 -> showAppSettings()
+        val light = isLightAppearance()
+        val sheetColor = if (light) 0xFFF1F1F3.toInt() else 0xFF1F1F22.toInt()
+        val cardColor = if (light) 0xFFFFFFFF.toInt() else 0xFF2D2D31.toInt()
+        val mutedColor = secondaryTextColor()
+        val dialog = android.app.Dialog(this)
+
+        val sheet = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(20))
+            background = GradientDrawable().apply {
+                setColor(sheetColor)
+                val radius = dp(30).toFloat()
+                cornerRadii = floatArrayOf(radius, radius, radius, radius, radius, radius, radius, radius)
+            }
+        }
+
+        val handleFrame = FrameLayout(this)
+        val handle = View(this).apply {
+            background = roundedBackground(if (light) 0xFFB8B8BD.toInt() else 0xFF85858A.toInt(), 20)
+        }
+        handleFrame.addView(handle, FrameLayout.LayoutParams(dp(52), dp(4), Gravity.CENTER))
+        sheet.addView(handleFrame, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(24)
+        ))
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = false
+            clipToPadding = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(4), 0, dp(8))
+        }
+        scroll.addView(content, ScrollView.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        sheet.addView(scroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+
+        fun sectionLabel(label: String) {
+            content.addView(TextView(this).apply {
+                text = label.uppercase()
+                textSize = 10f
+                letterSpacing = 0.12f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(mutedColor)
+                setPadding(dp(4), dp(17), 0, dp(9))
+            })
+        }
+
+        fun menuRow(
+            icon: String,
+            title: String,
+            subtitle: String,
+            trailing: String = "›",
+            enabled: Boolean = true,
+            action: (() -> Unit)? = null
+        ) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = roundedBackground(cardColor, 19)
+                alpha = if (enabled) 1f else 0.62f
+            }
+            row.addView(TextView(this).apply {
+                text = icon
+                textSize = 22f
+                gravity = Gravity.CENTER
+                setTextColor(primaryTextColor())
+            }, LinearLayout.LayoutParams(dp(42), dp(44)))
+
+            val labels = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), 0, dp(8), 0)
+            }
+            labels.addView(TextView(this).apply {
+                text = title
+                textSize = 15f
+                setTextColor(primaryTextColor())
+            })
+            if (subtitle.isNotBlank()) {
+                labels.addView(TextView(this).apply {
+                    text = subtitle
+                    textSize = 12f
+                    setTextColor(mutedColor)
+                    setPadding(0, dp(2), 0, 0)
+                })
+            }
+            row.addView(labels, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(TextView(this).apply {
+                text = trailing
+                textSize = if (trailing == "SOON") 9f else 21f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setTextColor(if (trailing == "SOON") mutedColor else primaryTextColor())
+                if (trailing == "SOON") {
+                    background = roundedBackground(if (light) 0xFFE9E9EC.toInt() else 0xFF3A3A40.toInt(), 30)
+                    setPadding(dp(9), dp(6), dp(9), dp(6))
                 }
-            }.show()
+            })
+            if (enabled && action != null) {
+                row.isClickable = true
+                row.setOnClickListener {
+                    dialog.dismiss()
+                    action.invoke()
+                }
+            }
+            content.addView(row, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(7) })
+        }
+
+        sectionLabel("Quick access")
+
+        val privateCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(14), dp(14), dp(14))
+            background = roundedBackground(cardColor, 22)
+            setOnClickListener {
+                dialog.dismiss()
+                openTab(homeUrl, privateMode = true)
+            }
+        }
+        privateCard.addView(TextView(this).apply {
+            text = "◉"
+            textSize = 28f
+            setTextColor(accentColor())
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        val privateLabels = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), 0, dp(8), 0)
+        }
+        privateLabels.addView(TextView(this).apply {
+            text = "Private browsing"
+            textSize = 16f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(primaryTextColor())
+        })
+        privateLabels.addView(TextView(this).apply {
+            text = "Open a separate tab that stays out of normal history."
+            textSize = 11f
+            setTextColor(mutedColor)
+            setPadding(0, dp(3), 0, 0)
+        })
+        privateCard.addView(privateLabels, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        privateCard.addView(TextView(this).apply {
+            text = "OPEN"
+            textSize = 10f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(0xFFFFFFFF.toInt())
+            gravity = Gravity.CENTER
+            background = roundedBackground(accentColor(), 24)
+            setPadding(dp(13), dp(10), dp(13), dp(10))
+        })
+        content.addView(privateCard, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+
+        menuRow("◉", "VPN", "VPN service is not available yet", "SOON", enabled = false)
+        menuRow("♧", "Extensions", "Add-on support is coming soon", "SOON", enabled = false)
+
+        val shortcuts = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(13), 0, dp(2))
+        }
+        fun shortcut(icon: String, label: String, action: (() -> Unit)?): LinearLayout {
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(3), dp(9), dp(3), dp(9))
+                background = roundedBackground(cardColor, 16)
+                alpha = if (action == null) 0.58f else 1f
+                if (action != null) {
+                    setOnClickListener {
+                        dialog.dismiss()
+                        action.invoke()
+                    }
+                }
+            }
+            tile.addView(TextView(this).apply {
+                text = icon
+                textSize = 23f
+                gravity = Gravity.CENTER
+                setTextColor(primaryTextColor())
+            })
+            tile.addView(TextView(this).apply {
+                text = label
+                textSize = 10f
+                gravity = Gravity.CENTER
+                setTextColor(primaryTextColor())
+                setPadding(0, dp(4), 0, 0)
+            })
+            return tile
+        }
+        val shortcutActions = listOf(
+            shortcut("◷", "History") { showSavedItems(dataStore.history(), "History") },
+            shortcut("★", "Bookmarks") { showSavedItems(dataStore.bookmarks(), "Bookmarks") },
+            shortcut("↓", "Downloads") { showDownloads() },
+            shortcut("⚿", "Passwords", null)
+        )
+        shortcutActions.forEachIndexed { index, tile ->
+            shortcuts.addView(tile, LinearLayout.LayoutParams(0, dp(88), 1f).apply {
+                if (index > 0) marginStart = dp(4)
+                if (index < shortcutActions.lastIndex) marginEnd = dp(4)
+            })
+        }
+        content.addView(shortcuts)
+
+        sectionLabel("Your browser")
+        menuRow("◉", "Sign in", "Account sync is coming soon", "SOON", enabled = false)
+        menuRow("⌂", "Customize homepage", "Homepage controls are coming soon", "SOON", enabled = false)
+        menuRow("⚙", "Settings", "Privacy, appearance and search options", "›") {
+            showAppSettings()
+        }
+
+        sectionLabel("More tools")
+        menuRow("＋", "New tab", "Open a fresh browser tab") { openTab(homeUrl) }
+        menuRow("▢", "Tabs", "Switch between open tabs") { showTabs() }
+        menuRow("⌕", "Find in page", "Search text on the current page") { showFindInPage() }
+        menuRow("▤", "Save page as PDF", "Create a PDF copy of this page") { saveCurrentPageAsPdf() }
+        menuRow("▧", "Print page", "Open Android print options") { printCurrentPage() }
+        menuRow("⇧", "Export encrypted backup", "Save history, bookmarks and tab links") {
+            showBackupExportDialog()
+        }
+        menuRow("⇩", "Import encrypted backup", "Restore a BLACK CAT backup") {
+            showBackupImportDialog()
+        }
+        menuRow("G", "Search engine", "Choose Google, DuckDuckGo or Bing") {
+            showSearchSettings()
+        }
+        menuRow("◈", "Rendering engine", "View the installed browser engine") {
+            showEngineSettings()
+        }
+        menuRow("⌫", "Clear browsing data", "Remove saved browser data") {
+            confirmClearAllBrowsingData()
+        }
+
+        dialog.setContentView(sheet)
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.show()
+        dialog.window?.let { window ->
+            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            val height = (resources.displayMetrics.heightPixels * 0.76f).toInt()
+                .coerceAtLeast(dp(430))
+                .coerceAtMost(dp(720))
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, height)
+            window.setGravity(Gravity.BOTTOM)
+            window.navigationBarColor = sheetColor
+            val attributes = window.attributes
+            attributes.dimAmount = 0.58f
+            window.attributes = attributes
+        }
     }
 
     private fun showSavedItems(items: List<String>, title: String) {
