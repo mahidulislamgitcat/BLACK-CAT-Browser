@@ -246,6 +246,13 @@ private class GeckoViewSession(
     override fun goBack() { if (!destroyed && session.isOpen) runCatching { session.goBack() } }
     override fun goForward() { if (!destroyed && session.isOpen) runCatching { session.goForward() } }
     override fun reload() { if (!destroyed && session.isOpen) runCatching { session.reload() } }
+    override fun evaluateJavaScript(script: String, callback: (String?) -> Unit) {
+        if (destroyed || !session.isOpen) { callback(null); return }
+        runCatching { session.evaluateJS(script).accept(
+            { value -> callback(value?.toString()) },
+            { callback(null) }
+        ) }.onFailure { callback(null) }
+    }
     override fun stop() { if (!destroyed && session.isOpen) runCatching { session.stop() } }
     override fun setActive(active: Boolean) {
         if (!destroyed && session.isOpen) runCatching { session.setActive(active) }
