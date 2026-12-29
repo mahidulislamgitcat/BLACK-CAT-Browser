@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var browserRoot: LinearLayout
     private lateinit var navigationBar: LinearLayout
     private lateinit var homePanel: ScrollView
+    private var settingsScreenVisible = false
     private val downloadExecutor = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -807,36 +808,359 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showAppSettings() {
-        val options = arrayOf(
-            "Appearance • accent colors",
-            "Light / dark mode",
-            "Privacy & security",
-            "Search engine",
-            "Bookmarks",
-            "History",
-            "Downloads",
-            "Export encrypted backup",
-            "Import encrypted backup",
-            "Clear browsing data"
-        )
-        android.app.AlertDialog.Builder(this)
-            .setTitle("BLACK CAT Settings")
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> showAppearanceSettings()
-                    1 -> showThemeModeSettings()
-                    2 -> showPrivacySettings()
-                    3 -> showSearchSettings()
-                    4 -> showSavedItems(dataStore.bookmarks(), "Bookmarks")
-                    5 -> showSavedItems(dataStore.history(), "History")
-                    6 -> showDownloads()
-                    7 -> showBackupExportDialog()
-                    8 -> showBackupImportDialog()
-                    9 -> confirmClearAllBrowsingData()
+        showSettingsScreen()
+    }
+
+    private fun closeSettingsScreen() {
+        if (!settingsScreenVisible) return
+        settingsScreenVisible = false
+        setContentView(browserRoot)
+        window.statusBarColor = pageBackgroundColor()
+        window.navigationBarColor = surfaceColor()
+        activeTab()?.session?.setActive(true)
+    }
+
+    private fun showSettingsScreen() {
+        settingsScreenVisible = true
+        val light = isLightAppearance()
+        val backgroundColor = if (light) 0xFFF5F4F6.toInt() else 0xFF1F1D20.toInt()
+        val cardColor = if (light) 0xFFFFFFFF.toInt() else 0xFF302E32.toInt()
+        val dividerColor = if (light) 0xFFE4E1E5.toInt() else 0xFF403D42.toInt()
+        val textColor = primaryTextColor()
+        val secondary = secondaryTextColor()
+        val settingRows = mutableListOf<View>()
+        var currentSection = "General"
+
+        val screen = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(backgroundColor)
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(screen) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+
+        val toolbar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), 0, dp(12), 0)
+            setBackgroundColor(backgroundColor)
+        }
+        val back = TextView(this).apply {
+            text = "‹"
+            textSize = 38f
+            gravity = Gravity.CENTER
+            setTextColor(textColor)
+            contentDescription = "Back"
+            setOnClickListener { closeSettingsScreen() }
+        }
+        toolbar.addView(back, LinearLayout.LayoutParams(dp(52), dp(60)))
+
+        val title = TextView(this).apply {
+            text = "Settings"
+            textSize = 25f
+            setTextColor(textColor)
+            setPadding(dp(8), 0, 0, 0)
+        }
+        toolbar.addView(title, LinearLayout.LayoutParams(0, dp(60), 1f))
+
+        val searchField = EditText(this).apply {
+            hint = "Search settings"
+            textSize = 16f
+            singleLine = true
+            setTextColor(textColor)
+            setHintTextColor(secondary)
+            background = null
+            visibility = View.GONE
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+        }
+        val searchButton = TextView(this).apply {
+            text = "⌕"
+            textSize = 30f
+            gravity = Gravity.CENTER
+            setTextColor(textColor)
+            contentDescription = "Search settings"
+        }
+        toolbar.addView(searchField, LinearLayout.LayoutParams(0, dp(54), 1f))
+        toolbar.addView(searchButton, LinearLayout.LayoutParams(dp(48), dp(60)))
+        searchButton.setOnClickListener {
+            if (searchField.visibility == View.GONE) {
+                title.visibility = View.GONE
+                searchField.visibility = View.VISIBLE
+                searchField.requestFocus()
+                val input = getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+                    as android.view.inputmethod.InputMethodManager
+                input.showSoftInput(searchField, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            } else {
+                searchField.text.clear()
+                searchField.visibility = View.GONE
+                title.visibility = View.VISIBLE
+            }
+        }
+        searchField.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val query = s?.toString()?.trim()?.lowercase().orEmpty()
+                settingRows.forEach { item ->
+                    val searchable = (item.tag as? String).orEmpty().lowercase()
+                    item.visibility = if (query.isBlank() || searchable.contains(query)) View.VISIBLE else View.GONE
                 }
             }
-            .setNegativeButton("Close", null)
-            .show()
+            override fun afterTextChanged(s: android.text.Editable?) = Unit
+        })
+        screen.addView(toolbar, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(60)
+        ))
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(28))
+        }
+        scroll.addView(content, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        screen.addView(scroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+
+        val profileCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(15), dp(18), dp(15))
+            background = roundedBackground(cardColor, 18)
+        }
+        profileCard.addView(TextView(this).apply {
+            text = "◈"
+            textSize = 29f
+            gravity = Gravity.CENTER
+            setTextColor(accentColor())
+        }, LinearLayout.LayoutParams(dp(52), dp(52)))
+        val profileText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, 0, 0)
+        }
+        profileText.addView(TextView(this).apply {
+            text = "BLACK CAT Browser"
+            textSize = 17f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(textColor)
+        })
+        profileText.addView(TextView(this).apply {
+            text = "Your browser preferences and privacy controls"
+            textSize = 12f
+            setTextColor(secondary)
+            setPadding(0, dp(3), 0, 0)
+        })
+        profileCard.addView(profileText, LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+        ))
+        content.addView(profileCard, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(18) })
+
+        fun section(label: String) {
+            currentSection = label
+            content.addView(TextView(this).apply {
+                text = label
+                textSize = 14f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(textColor)
+                setPadding(dp(16), dp(22), dp(8), dp(12))
+            }, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+
+        fun row(
+            label: String,
+            summary: String = "",
+            trailing: String = "›",
+            enabled: Boolean = true,
+            action: (() -> Unit)? = null
+        ) {
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(12), dp(14), dp(12))
+                minimumHeight = if (summary.isBlank()) dp(62) else dp(74)
+                alpha = if (enabled) 1f else 0.68f
+                tag = "${currentSection} ${label} ${summary} ${trailing}"
+                isClickable = enabled && action != null
+                isFocusable = enabled && action != null
+            }
+            val labels = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            labels.addView(TextView(this).apply {
+                text = label
+                textSize = 16f
+                setTextColor(textColor)
+            })
+            if (summary.isNotBlank()) {
+                labels.addView(TextView(this).apply {
+                    text = summary
+                    textSize = 14f
+                    setTextColor(secondary)
+                    setPadding(0, dp(2), 0, 0)
+                })
+            }
+            item.addView(labels, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (trailing.isNotBlank()) {
+                item.addView(TextView(this).apply {
+                    text = trailing
+                    textSize = if (trailing == "COMING SOON") 9f else 21f
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    setTextColor(if (trailing == "COMING SOON") secondary else textColor)
+                    if (trailing == "COMING SOON") {
+                        background = roundedBackground(dividerColor, 20)
+                        setPadding(dp(9), dp(6), dp(9), dp(6))
+                    }
+                })
+            }
+            if (enabled && action != null) item.setOnClickListener { action.invoke() }
+            content.addView(item, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+            content.addView(View(this).apply { setBackgroundColor(dividerColor) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                    marginStart = dp(16)
+                })
+            settingRows.add(item)
+        }
+
+        fun runInBrowser(action: () -> Unit) {
+            closeSettingsScreen()
+            action()
+        }
+
+        section("General")
+        row("Search", searchRegistry.active().displayName) {
+            runInBrowser { showSearchSettings() }
+        }
+        row("Tabs", "Close manually • ${tabs.size} open") {
+            runInBrowser { showTabs() }
+        }
+        row("Homepage", "Open on last tab") {
+            runInBrowser { navigateHome() }
+        }
+        row("Customize", "Appearance and accent colors") {
+            runInBrowser { showAppearanceSettings() }
+        }
+        row("Passwords", "Password manager is not available yet", "COMING SOON", false)
+        row("Autofill", "Autofill controls are not available yet", "COMING SOON", false)
+        row("Accessibility", "Use Android accessibility settings") {
+            runInBrowser {
+                runCatching { startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                    .onFailure { Toast.makeText(this, "Accessibility settings could not be opened.", Toast.LENGTH_SHORT).show() }
+            }
+        }
+        row("Language", "English") {
+            Toast.makeText(this, "English is the only interface language currently available.", Toast.LENGTH_LONG).show()
+        }
+        row("Translations", "Translation controls are not available yet", "COMING SOON", false)
+        row("Page summaries", "AI page summaries are not available yet", "COMING SOON", false)
+        row("AI controls", "No AI features are enabled", "COMING SOON", false)
+        row("Set as default browser", "Choose BLACK CAT in Android default apps") {
+            runInBrowser {
+                try {
+                    if (android.os.Build.VERSION.SDK_INT >= 29) {
+                        val roleManager = getSystemService(android.app.role.RoleManager::class.java)
+                        if (roleManager != null && roleManager.isRoleAvailable(android.app.role.RoleManager.ROLE_BROWSER)) {
+                            startActivityForResult(
+                                roleManager.createRequestRoleIntent(android.app.role.RoleManager.ROLE_BROWSER),
+                                REQUEST_DEFAULT_BROWSER
+                            )
+                        } else {
+                            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+                        }
+                    } else {
+                        startActivity(Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+                    }
+                } catch (_: Exception) {
+                    Toast.makeText(this, "Default browser settings could not be opened.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
+        section("Privacy and security")
+        row("Private browsing", "Open a non-persistent private tab") {
+            runInBrowser { openTab(homeUrl, privateMode = true) }
+        }
+        row("Built-in VPN", "VPN service is not available yet", "COMING SOON", false)
+        row("HTTPS-Only Mode", "HTTPS-only enforcement is not configurable yet", "COMING SOON", false)
+        row("DNS over HTTPS", "Custom DNS-over-HTTPS is not available yet", "COMING SOON", false)
+        row("Enhanced Tracking Protection", "GeckoView tracking protection is enabled") {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Enhanced Tracking Protection")
+                .setMessage("Tracking protection is enabled for GeckoView browsing sessions.")
+                .setPositiveButton("OK", null)
+                .show()
+        }
+        row("Site settings", "Website permissions are denied by default") {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Site settings")
+                .setMessage("Camera, microphone and location requests are denied by default. Per-site permission controls are not available yet.")
+                .setPositiveButton("OK", null)
+                .show()
+        }
+        row("Delete browsing data", "Clear history, bookmarks, downloads list and website data") {
+            runInBrowser { confirmClearAllBrowsingData() }
+        }
+        row("Delete browsing data on quit", "Automatic clearing on exit is not available yet", "COMING SOON", false)
+        row("Notifications", "Manage BLACK CAT notification permission") {
+            runInBrowser {
+                runCatching {
+                    startActivity(
+                        Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra("android.provider.extra.APP_PACKAGE", packageName)
+                    )
+                }.onFailure {
+                    Toast.makeText(this, "Notification settings could not be opened.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        row("Data collection", "Review local browser data and privacy") {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Data and privacy")
+                .setMessage("Bookmarks, browsing history and saved tab details are stored in this app on your device. Private tabs are excluded from regular history and saved tab backups.")
+                .setPositiveButton("OK", null)
+                .show()
+        }
+
+        section("Advanced")
+        row("Extensions", "Browser add-ons are not supported yet", "COMING SOON", false)
+        row("Open links in apps", "External app-link preferences are not available yet", "COMING SOON", false)
+        row("Download Settings", "View files downloaded by BLACK CAT") {
+            runInBrowser { showDownloads() }
+        }
+        row("Experimental features", "No experimental features are available", "COMING SOON", false)
+        row("Remote improvements", "Remote configuration is not enabled", "COMING SOON", false)
+        row("Remote debugging via USB", "Disabled for security", "OFF", false)
+
+        section("About")
+        val appVersion = packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0"
+        row("About BLACK CAT", "Version $appVersion") {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("BLACK CAT Browser")
+                .setMessage("A private browser powered by GeckoView.\nVersion $appVersion")
+                .setPositiveButton("OK", null)
+                .show()
+        }
+        row("Rate on Google Play", "Store listing is not published yet", "COMING SOON", false)
+
+        setContentView(screen)
+        window.statusBarColor = backgroundColor
+        window.navigationBarColor = backgroundColor
     }
 
     private fun showAppearanceSettings() {
@@ -848,7 +1172,7 @@ class MainActivity : ComponentActivity() {
             .setSingleChoiceItems(names, selected) { dialog, which ->
                 settings.edit().putString("theme_accent", ids[which]).apply()
                 dialog.dismiss()
-                recreate()
+                showSettingsScreen()
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -2105,6 +2429,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleBrowserBackPressed() {
+        if (settingsScreenVisible) {
+            closeSettingsScreen()
+            return
+        }
         val tab = activeTab()
         if (tab == null) {
             finish()
@@ -2157,6 +2485,7 @@ class MainActivity : ComponentActivity() {
         private const val REQUEST_SAVE_PDF = 7414
         private const val REQUEST_EXPORT_BACKUP = 7415
         private const val REQUEST_IMPORT_BACKUP = 7416
+        private const val REQUEST_DEFAULT_BROWSER = 7417
         private const val TAG = "BlackCatBrowser"
         private const val MAX_QUEUED_DOWNLOADS = 5
         private const val MAX_OPEN_TABS = 20
