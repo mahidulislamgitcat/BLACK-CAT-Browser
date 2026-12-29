@@ -247,11 +247,10 @@ private class GeckoViewSession(
     override fun goForward() { if (!destroyed && session.isOpen) runCatching { session.goForward() } }
     override fun reload() { if (!destroyed && session.isOpen) runCatching { session.reload() } }
     override fun evaluateJavaScript(script: String, callback: (String?) -> Unit) {
-        if (destroyed || !session.isOpen) { callback(null); return }
-        runCatching { session.evaluateJS(script).accept(
-            { value -> callback(value?.toString()) },
-            { callback(null) }
-        ) }.onFailure { callback(null) }
+        // GeckoView intentionally does not expose arbitrary page JavaScript execution
+        // to embedders. Use a built-in WebExtension for page-content features instead.
+        // Returning null keeps callers fail-safe rather than relying on test-only APIs.
+        callback(null)
     }
     override fun stop() { if (!destroyed && session.isOpen) runCatching { session.stop() } }
     override fun setActive(active: Boolean) {
