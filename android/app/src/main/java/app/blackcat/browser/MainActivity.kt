@@ -28,6 +28,8 @@ import android.widget.TextView
 import app.blackcat.browser.core.BrowserTab
 import app.blackcat.browser.core.OmniboxResolver
 import app.blackcat.browser.core.OmniboxResult
+import app.blackcat.browser.core.LatestRequestGate
+import app.blackcat.browser.core.TabOverviewText
 import app.blackcat.browser.data.BrowserDataStore
 import app.blackcat.browser.data.EncryptedBrowserBackup
 import app.blackcat.browser.data.DownloadRecord
@@ -92,7 +94,7 @@ class MainActivity : ComponentActivity() {
     private val suggestionExecutor = Executors.newSingleThreadExecutor()
     private val suggestionHandler = Handler(Looper.getMainLooper())
     private var pendingSuggestionTask: Runnable? = null
-    private var suggestionGeneration = 0
+    private val suggestionRequestGate = LatestRequestGate()
     private var sensorManager: SensorManager? = null
     private var accelerometer: Sensor? = null
     private var lastShakeAt = 0L
@@ -2225,6 +2227,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showActiveTab() {
+        // A pending completion from the previous tab must not populate this tab's suggestions.
+        hideAddressSuggestions()
         tabs.forEachIndexed { index, tab ->
             val active = index == activeIndex
             tab.session.view.visibility = if (active) View.VISIBLE else View.GONE
@@ -2306,7 +2310,7 @@ class MainActivity : ComponentActivity() {
     }.getOrDefault(emptyList())
 
     private fun hideAddressSuggestions() {
-        suggestionGeneration++
+        suggestionRequestGate.advance()
         pendingSuggestionTask?.let(suggestionHandler::removeCallbacks)
         pendingSuggestionTask = null
         if (::suggestionPanel.isInitialized) {
@@ -2316,6 +2320,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun scheduleAddressSuggestions(query: String) {
+        // Invalidate queued or in-flight results as soon as the text/tab changes.
+        suggestionRequestGate.advance()
         if (!::suggestionPanel.isInitialized) return
         pendingSuggestionTask?.let(suggestionHandler::removeCallbacks)
         if (query.isBlank() || !addressBar.hasFocus() || settingsScreenVisible) {
@@ -2328,7 +2334,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun loadAddressSuggestions(query: String) {
-        val token = ++suggestionGeneration
+        val token = suggestionRequestGate.advance()
         val privateSession = activeTab()?.isPrivate == true
         val local = mutableListOf<String>()
         if (!privateSession) {
@@ -2349,9 +2355,11 @@ class MainActivity : ComponentActivity() {
         if (!enabled || !privateAllowed) return
         val endpoint = searchSuggestionEndpoint(searchRegistry.activeProviderId, query) ?: return
         suggestionExecutor.execute {
+            // Avoid sending a stale query if this task waited behind a newer request.
+            if (!suggestionRequestGate.isCurrent(token)) return@execute
             val remote = fetchSearchSuggestions(endpoint, searchRegistry.activeProviderId)
             runOnUiThread {
-                if (token != suggestionGeneration || !addressBar.hasFocus() || settingsScreenVisible) return@runOnUiThread
+                if (!suggestionRequestGate.isCurrent(token) || !addressBar.hasFocus() || settingsScreenVisible) return@runOnUiThread
                 renderAddressSuggestions((local + remote).distinct().take(7))
             }
         }
@@ -2861,7 +2869,7 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         header.addView(TextView(this).apply {
-            text = "Tabs  (\${tabs.size})"
+            text = TabOverviewText.title(tabs.size)
             textSize = 22f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(textColor)
@@ -2925,7 +2933,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             card.addView(TextView(this).apply {
-                text = if (tab.isPrivate) "◉ Private tab" else "▣ Tab \${index + 1}"
+                text = if (tab.isPrivate) "◉ Private tab" else TabOverviewText.regularTabLabel(index + 1)
                 textSize = 12f
                 setTextColor(if (index == activeIndex) 0xFF17131D.toInt() else secondary)
             })
