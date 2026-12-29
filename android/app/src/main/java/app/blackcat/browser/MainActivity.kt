@@ -9,6 +9,8 @@ import android.content.Intent
 import android.text.InputType
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -20,6 +22,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.Toast
 import android.widget.TextView
 import app.blackcat.browser.core.BrowserTab
@@ -35,6 +38,10 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.ArrayDeque
 import java.util.concurrent.Executors
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import org.json.JSONArray
 import app.blackcat.browser.engine.BrowserEngineRegistry
 import app.blackcat.browser.engine.BrowserPrivacyController
 import app.blackcat.browser.engine.EngineCallbacks
@@ -68,8 +75,13 @@ class MainActivity : ComponentActivity() {
     private lateinit var browserRoot: LinearLayout
     private lateinit var navigationBar: LinearLayout
     private lateinit var homePanel: ScrollView
+    private lateinit var suggestionPanel: LinearLayout
     private var settingsScreenVisible = false
     private val downloadExecutor = Executors.newSingleThreadExecutor()
+    private val suggestionExecutor = Executors.newSingleThreadExecutor()
+    private val suggestionHandler = Handler(Looper.getMainLooper())
+    private var pendingSuggestionTask: Runnable? = null
+    private var suggestionGeneration = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -86,8 +98,15 @@ class MainActivity : ComponentActivity() {
         searchRegistry = SearchProviderRegistry(
             providers = listOf(
                 TemplateSearchProvider("google", "Google", "https://www.google.com/search?q={query}"),
+                TemplateSearchProvider("bing", "Bing", "https://www.bing.com/search?q={query}"),
                 TemplateSearchProvider("duckduckgo", "DuckDuckGo", "https://duckduckgo.com/?q={query}"),
-                TemplateSearchProvider("bing", "Bing", "https://www.bing.com/search?q={query}")
+                TemplateSearchProvider("yahoo", "Yahoo", "https://search.yahoo.com/search?p={query}"),
+                TemplateSearchProvider("ecosia", "Ecosia", "https://www.ecosia.org/search?q={query}"),
+                TemplateSearchProvider("brave", "Brave Search", "https://search.brave.com/search?q={query}"),
+                TemplateSearchProvider("startpage", "Startpage", "https://www.startpage.com/sp/search?query={query}"),
+                TemplateSearchProvider("qwant", "Qwant", "https://www.qwant.com/?q={query}"),
+                TemplateSearchProvider("mojeek", "Mojeek", "https://www.mojeek.com/search?q={query}"),
+                TemplateSearchProvider("yandex", "Yandex", "https://yandex.com/search/?text={query}")
             ),
             defaultProviderId = settings.getString("search_provider", "google") ?: "google"
         )
@@ -191,6 +210,17 @@ class MainActivity : ComponentActivity() {
                 } else false
             }
         }
+        addressBar.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                scheduleAddressSuggestions(s?.toString().orEmpty())
+            }
+            override fun afterTextChanged(s: android.text.Editable?) = Unit
+        })
+        addressBar.setOnFocusChangeListener { _, hasFocus ->
+            if (!hasFocus) suggestionHandler.postDelayed({ hideAddressSuggestions() }, 160)
+            else if (addressBar.text.isNotBlank()) scheduleAddressSuggestions(addressBar.text.toString())
+        }
         navigationBar.addView(addressBar, LinearLayout.LayoutParams(0, dp(48), 1f))
         forwardButton = chromeButton("›") { activeTab()?.session?.goForward() }.apply {
             contentDescription = "Go forward"
@@ -212,6 +242,16 @@ class MainActivity : ComponentActivity() {
             LinearLayout.LayoutParams(dp(44), dp(46)).apply { marginStart = dp(5) }
         )
         root.addView(navigationBar)
+
+        suggestionPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(4), dp(12), dp(8))
+            setBackgroundColor(surfaceColor())
+            visibility = View.GONE
+        }
+        root.addView(suggestionPanel, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
 
         statusButton = chromeButton("BLACK CAT • GeckoView") { showEngineSettings() }.apply {
             isClickable = false
@@ -1467,18 +1507,158 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun navigate(input: String) {
+        hideAddressSuggestions()
         when (val result = OmniboxResolver.resolve(input, searchRegistry.active())) {
             is OmniboxResult.Navigate -> {
                 prepareForPageNavigation()
                 activeTab()?.session?.loadUrl(result.url) ?: openTab(result.url)
             }
             is OmniboxResult.Search -> {
+                if (activeTab()?.isPrivate != true) rememberRecentSearch(input.trim())
                 prepareForPageNavigation()
                 activeTab()?.session?.loadUrl(result.url) ?: openTab(result.url)
             }
             is OmniboxResult.Invalid ->
                 Toast.makeText(this, result.reason, Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun rememberRecentSearch(query: String) {
+        if (query.isBlank()) return
+        val existing = recentSearches()
+        val updated = (listOf(query.take(160)) + existing.filterNot { it.equals(query, true) }).take(20)
+        val encoded = JSONArray()
+        updated.forEach(encoded::put)
+        settings.edit().putString("recent_searches", encoded.toString()).apply()
+    }
+
+    private fun recentSearches(): List<String> = runCatching {
+        val array = JSONArray(settings.getString("recent_searches", "[]") ?: "[]")
+        (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }
+    }.getOrDefault(emptyList())
+
+    private fun hideAddressSuggestions() {
+        suggestionGeneration++
+        pendingSuggestionTask?.let(suggestionHandler::removeCallbacks)
+        pendingSuggestionTask = null
+        if (::suggestionPanel.isInitialized) {
+            suggestionPanel.removeAllViews()
+            suggestionPanel.visibility = View.GONE
+        }
+    }
+
+    private fun scheduleAddressSuggestions(query: String) {
+        if (!::suggestionPanel.isInitialized) return
+        pendingSuggestionTask?.let(suggestionHandler::removeCallbacks)
+        if (query.isBlank() || !addressBar.hasFocus() || settingsScreenVisible) {
+            hideAddressSuggestions()
+            return
+        }
+        val task = Runnable { loadAddressSuggestions(query.trim()) }
+        pendingSuggestionTask = task
+        suggestionHandler.postDelayed(task, 240)
+    }
+
+    private fun loadAddressSuggestions(query: String) {
+        val token = ++suggestionGeneration
+        val privateSession = activeTab()?.isPrivate == true
+        val local = mutableListOf<String>()
+        if (!privateSession) {
+            if (settings.getBoolean("autocomplete_urls", true) && settings.getBoolean("search_history", true)) {
+                local += dataStore.history().filter { it.contains(query, true) }.take(3)
+            }
+            if (settings.getBoolean("autocomplete_urls", true) && settings.getBoolean("search_bookmarks", true)) {
+                local += dataStore.bookmarks().filter { it.contains(query, true) }.take(3)
+            }
+            if (settings.getBoolean("show_recent_searches", true)) {
+                local += recentSearches().filter { it.contains(query, true) }.take(3)
+            }
+        }
+        renderAddressSuggestions(local.distinct().take(6))
+
+        val enabled = settings.getBoolean("show_search_suggestions", true)
+        val privateAllowed = !privateSession || settings.getBoolean("suggestions_in_private", false)
+        if (!enabled || !privateAllowed) return
+        val endpoint = searchSuggestionEndpoint(searchRegistry.activeProviderId, query) ?: return
+        suggestionExecutor.execute {
+            val remote = fetchSearchSuggestions(endpoint, searchRegistry.activeProviderId)
+            runOnUiThread {
+                if (token != suggestionGeneration || !addressBar.hasFocus() || settingsScreenVisible) return@runOnUiThread
+                renderAddressSuggestions((local + remote).distinct().take(7))
+            }
+        }
+    }
+
+    private fun searchSuggestionEndpoint(providerId: String, query: String): String? {
+        val encoded = URLEncoder.encode(query, Charsets.UTF_8.name())
+        return when (providerId) {
+            "google" -> "https://suggestqueries.google.com/complete/search?client=firefox&q=$encoded"
+            "bing" -> "https://api.bing.com/osjson.aspx?query=$encoded"
+            "duckduckgo" -> "https://ac.duckduckgo.com/ac/?q=$encoded&type=list"
+            else -> null
+        }
+    }
+
+    private fun fetchSearchSuggestions(endpoint: String, providerId: String): List<String> {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 2500
+                readTimeout = 2500
+                setRequestProperty("User-Agent", "BLACK-CAT-Browser/1.0")
+                setRequestProperty("Accept", "application/json")
+            }
+            if (connection.responseCode !in 200..299) return emptyList()
+            val body = connection.inputStream.bufferedReader().use { it.readText().take(256 * 1024) }
+            val json = JSONArray(body)
+            val results = mutableListOf<String>()
+            if (providerId == "duckduckgo") {
+                for (index in 0 until json.length()) {
+                    val phrase = json.optJSONObject(index)?.optString("phrase").orEmpty()
+                    if (phrase.isNotBlank()) results.add(phrase)
+                }
+            } else {
+                val suggestions = json.optJSONArray(1) ?: JSONArray()
+                for (index in 0 until suggestions.length()) {
+                    val value = suggestions.optString(index)
+                    if (value.isNotBlank()) results.add(value)
+                }
+            }
+            results.take(6)
+        } catch (_: Exception) {
+            emptyList()
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun renderAddressSuggestions(items: List<String>) {
+        if (!::suggestionPanel.isInitialized) return
+        suggestionPanel.removeAllViews()
+        if (items.isEmpty() || !addressBar.hasFocus()) {
+            suggestionPanel.visibility = View.GONE
+            return
+        }
+        items.take(7).forEach { value ->
+            val item = TextView(this).apply {
+                text = "⌕   $value"
+                textSize = 14f
+                setTextColor(primaryTextColor())
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    addressBar.setText(value)
+                    addressBar.setSelection(addressBar.text.length)
+                    navigate(value)
+                }
+            }
+            suggestionPanel.addView(item, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        suggestionPanel.visibility = View.VISIBLE
     }
 
     private fun prepareForPageNavigation() {
@@ -2354,20 +2534,241 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showSearchSettings() {
-        val providers = searchRegistry.available()
-        val labels = providers.map { it.displayName }.toTypedArray()
-        val selected = providers.indexOfFirst { it.id == searchRegistry.activeProviderId }.coerceAtLeast(0)
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Default search engine")
-            .setSingleChoiceItems(labels, selected) { dialog, which ->
-                val provider = providers[which]
-                searchRegistry.select(provider.id)
-                settings.edit().putString("search_provider", provider.id).apply()
-                dialog.dismiss()
-                Toast.makeText(this, "${provider.displayName} selected", Toast.LENGTH_SHORT).show()
+        settingsScreenVisible = true
+        val backgroundColor = if (isLightAppearance()) 0xFFF5F4F6.toInt() else 0xFF1F1D20.toInt()
+        val dividerColor = if (isLightAppearance()) 0xFFE4E1E5.toInt() else 0xFF403D42.toInt()
+        val textColor = primaryTextColor()
+        val secondary = secondaryTextColor()
+        val screen = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(backgroundColor)
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(screen) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        val toolbar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), 0, dp(12), 0)
+        }
+        toolbar.addView(TextView(this).apply {
+            text = "‹"
+            textSize = 38f
+            gravity = Gravity.CENTER
+            setTextColor(textColor)
+            contentDescription = "Back"
+            setOnClickListener { closeSettingsScreen() }
+        }, LinearLayout.LayoutParams(dp(52), dp(60)))
+        toolbar.addView(TextView(this).apply {
+            text = "Search"
+            textSize = 25f
+            setTextColor(textColor)
+            setPadding(dp(8), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, dp(60), 1f))
+        screen.addView(toolbar, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(60)
+        ))
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(28))
+        }
+        scroll.addView(content, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        screen.addView(scroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+
+        fun section(title: String) {
+            content.addView(TextView(this).apply {
+                text = title
+                textSize = 14f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(textColor)
+                setPadding(dp(16), dp(22), dp(8), dp(12))
+            })
+        }
+
+        fun row(
+            title: String,
+            summary: String = "",
+            action: (() -> Unit)? = null,
+            comingSoon: Boolean = false
+        ) {
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(13), dp(16), dp(13))
+                isClickable = action != null
+                isFocusable = action != null
+                alpha = if (comingSoon) 0.66f else 1f
+                if (action != null) setOnClickListener { action.invoke() }
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+            val top = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            top.addView(TextView(this).apply {
+                text = title
+                textSize = 16f
+                setTextColor(textColor)
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (comingSoon) top.addView(TextView(this).apply {
+                text = "COMING SOON"
+                textSize = 9f
+                setTextColor(secondary)
+                background = roundedBackground(dividerColor, 16)
+                setPadding(dp(8), dp(5), dp(8), dp(5))
+            }) else if (action != null) top.addView(TextView(this).apply {
+                text = "›"
+                textSize = 22f
+                setTextColor(textColor)
+            })
+            item.addView(top)
+            if (summary.isNotBlank()) item.addView(TextView(this).apply {
+                text = summary
+                textSize = 13f
+                setTextColor(secondary)
+                setPadding(0, dp(3), 0, 0)
+            })
+            content.addView(item, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+            content.addView(View(this).apply { setBackgroundColor(dividerColor) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                    marginStart = dp(16)
+                })
+        }
+
+        fun toggle(
+            title: String,
+            summary: String,
+            key: String,
+            defaultValue: Boolean = true,
+            enabled: Boolean = true
+        ) {
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(12), dp(10), dp(12))
+                alpha = if (enabled) 1f else 0.58f
+            }
+            val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            labels.addView(TextView(this).apply {
+                text = title
+                textSize = 16f
+                setTextColor(textColor)
+            })
+            if (summary.isNotBlank()) labels.addView(TextView(this).apply {
+                text = summary
+                textSize = 12f
+                setTextColor(secondary)
+                setPadding(0, dp(3), 0, 0)
+            })
+            item.addView(labels, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val control = Switch(this).apply {
+                isChecked = settings.getBoolean(key, defaultValue)
+                isEnabled = enabled
+                thumbTintList = android.content.res.ColorStateList.valueOf(if (isChecked) accentColor() else secondary)
+                setOnCheckedChangeListener { _, checked ->
+                    settings.edit().putBoolean(key, checked).apply()
+                }
+            }
+            item.addView(control)
+            if (enabled) item.setOnClickListener { control.isChecked = !control.isChecked }
+            content.addView(item, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+            content.addView(View(this).apply { setBackgroundColor(dividerColor) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                    marginStart = dp(16)
+                })
+        }
+
+        fun openDefaultEnginePicker() {
+            val enabledIds = enabledSearchEngineIds() + searchRegistry.activeProviderId
+            val providers = searchRegistry.available().filter { it.id in enabledIds }
+            val labels = providers.map { it.displayName }.toTypedArray()
+            val selected = providers.indexOfFirst { it.id == searchRegistry.activeProviderId }.coerceAtLeast(0)
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Default search engine")
+                .setSingleChoiceItems(labels, selected) { dialog, which ->
+                    val provider = providers[which]
+                    searchRegistry.select(provider.id)
+                    settings.edit().putString("search_provider", provider.id).apply()
+                    dialog.dismiss()
+                    Toast.makeText(this, "${provider.displayName} selected", Toast.LENGTH_SHORT).show()
+                    showSearchSettings()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+
+        fun manageEngines() {
+            val providers = searchRegistry.available()
+            val enabled = (enabledSearchEngineIds() + searchRegistry.activeProviderId).toMutableSet()
+            val names = providers.map { it.displayName }.toTypedArray()
+            val checked = providers.map { it.id in enabled }.toBooleanArray()
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Manage alternative search engines")
+                .setMessage("Choose which engines appear in the default search engine selector. The active engine remains enabled.")
+                .setMultiChoiceItems(names, checked) { _, which, isChecked ->
+                    val id = providers[which].id
+                    if (id == searchRegistry.activeProviderId && !isChecked) {
+                        Toast.makeText(this, "Choose another default before disabling this engine.", Toast.LENGTH_SHORT).show()
+                    } else if (isChecked) enabled.add(id) else enabled.remove(id)
+                }
+                .setPositiveButton("Save") { _, _ ->
+                    enabled.add(searchRegistry.activeProviderId)
+                    settings.edit().putStringSet("enabled_search_engines", enabled.toSet()).apply()
+                    showSearchSettings()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+
+        section("Search engines")
+        row("Default search engine", searchRegistry.active().displayName) { openDefaultEnginePicker() }
+        row("Manage alternative search engines", "${searchRegistry.available().size} search engines available") { manageEngines() }
+        toggle("Enable Google Lens search", "Image search is not implemented in this build.", "google_lens_search", false, false)
+        row("Add search widget to Home screen", "Home-screen widgets are not available yet", comingSoon = true)
+
+        section("Suggestions from search engines")
+        toggle("Show search suggestions", "Live suggestions while typing (Google, Bing and DuckDuckGo).", "show_search_suggestions", true)
+        toggle("Show in private sessions", "Off by default; enable to request remote suggestions in private tabs.", "suggestions_in_private", false)
+        toggle("Show trending suggestions", "Trending query feeds are not available yet.", "show_trending_suggestions", false, false)
+        toggle("Show recent searches", "Keep up to 20 recent searches on this device.", "show_recent_searches", true)
+
+        section("Address bar - BLACK CAT Suggest")
+        toggle("Search browsing history", "Include matching history addresses while typing.", "search_history", true)
+        toggle("Search bookmarks", "Include matching saved bookmarks while typing.", "search_bookmarks", true)
+        toggle("Search synced tabs", "Account sync is not available yet.", "search_synced_tabs", false, false)
+        toggle("Suggestions from BLACK CAT", "Use supported search-engine suggestion providers.", "show_search_suggestions", true)
+        toggle("Suggestions from sponsors", "BLACK CAT does not show sponsored search suggestions.", "sponsored_suggestions", false, false)
+
+        section("Address bar preferences")
+        toggle("Show clipboard suggestions", "Clipboard suggestions are not implemented.", "clipboard_suggestions", false, false)
+        toggle("Show voice search", "Voice search is not implemented.", "voice_search", false, false)
+        toggle("Autocomplete URLs", "Allow saved addresses in address-bar suggestions.", "autocomplete_urls", true)
+
+        setContentView(screen)
+        window.statusBarColor = backgroundColor
+        window.navigationBarColor = backgroundColor
+    }
+
+    private fun enabledSearchEngineIds(): Set<String> {
+        val defaults = searchRegistry.available().map { it.id }.toSet()
+        return (settings.getStringSet("enabled_search_engines", null)?.toSet() ?: defaults).intersect(defaults)
     }
 
     private fun showEngineSettings() {
@@ -2463,6 +2864,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        suggestionHandler.removeCallbacksAndMessages(null)
+        suggestionExecutor.shutdownNow()
         persistOpenTabs()
         tabs.forEach { it.session.stop(); it.session.destroy() }
         tabs.clear()
