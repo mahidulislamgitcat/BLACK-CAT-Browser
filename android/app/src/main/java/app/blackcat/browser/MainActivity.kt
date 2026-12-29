@@ -1848,7 +1848,15 @@ class MainActivity : ComponentActivity() {
         tab.session.evaluateJavaScript(script) { raw ->
             runOnUiThread {
                 if (isFinishing || isDestroyed || activeTab()?.id != tab.id) return@runOnUiThread
-                val page = runCatching { JSONObject(raw ?: "") }.getOrNull()
+                if (raw.isNullOrBlank()) {
+                    Toast.makeText(
+                        this,
+                        "Page summary is unavailable: GeckoView does not expose page JavaScript to this browser yet.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@runOnUiThread
+                }
+                val page = runCatching { JSONObject(raw) }.getOrNull()
                 val title = page?.optString("title").orEmpty().ifBlank { "Page summary" }
                 val body = page?.optString("text").orEmpty().replace(Regex("\\s+"), " ").trim()
                 if (body.length < 180) {
