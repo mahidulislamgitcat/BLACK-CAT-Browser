@@ -2018,7 +2018,6 @@ class MainActivity : ComponentActivity() {
             ).apply { marginStart = dp(14) })
             row.setOnClickListener { control.isChecked = !control.isChecked }
             content.addView(row)
-            addDivider()
         }
 
         val wallpaperNames = arrayOf("Midnight", "Violet glow", "Ocean blue")
