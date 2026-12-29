@@ -2738,8 +2738,8 @@ class MainActivity : ComponentActivity() {
         }
 
         section("Search engines")
-        row("Default search engine", searchRegistry.active().displayName) { openDefaultEnginePicker() }
-        row("Manage alternative search engines", "${searchRegistry.available().size} search engines available") { manageEngines() }
+        row("Default search engine", searchRegistry.active().displayName, action = { openDefaultEnginePicker() })
+        row("Manage alternative search engines", "${searchRegistry.available().size} search engines available", action = { manageEngines() })
         toggle("Enable Google Lens search", "Image search is not implemented in this build.", "google_lens_search", false, false)
         row("Add search widget to Home screen", "Home-screen widgets are not available yet", comingSoon = true)
 
