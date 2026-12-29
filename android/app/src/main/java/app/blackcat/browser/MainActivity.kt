@@ -42,6 +42,11 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import org.json.JSONArray
+import org.json.JSONObject
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import app.blackcat.browser.engine.BrowserEngineRegistry
 import app.blackcat.browser.engine.BrowserPrivacyController
 import app.blackcat.browser.engine.EngineCallbacks
@@ -88,6 +93,13 @@ class MainActivity : ComponentActivity() {
     private val suggestionHandler = Handler(Looper.getMainLooper())
     private var pendingSuggestionTask: Runnable? = null
     private var suggestionGeneration = 0
+    private var sensorManager: SensorManager? = null
+    private var accelerometer: Sensor? = null
+    private var lastShakeAt = 0L
+    private var lastAccelerometerAt = 0L
+    private var lastAccelX = 0f
+    private var lastAccelY = 0f
+    private var lastAccelZ = 0f
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -1564,7 +1576,7 @@ class MainActivity : ComponentActivity() {
             "swipe_address_tabs", true)
         toggle("Swipe toolbar vertically to see open tabs", "Swipe up or down on the address field to open the tab switcher.",
             "swipe_toolbar_tabs", true)
-        toggle("Shake to summarize", "AI page summaries are not available in this build yet.",
+        toggle("Shake to summarize", "Shake your phone to create an on-device extractive summary of the current page.",
             "shake_to_summarize", false)
 
         setContentView(screen)
@@ -1673,9 +1685,7 @@ class MainActivity : ComponentActivity() {
             "back" -> {
                 if (activeTab()?.session?.canGoBack == true) activeTab()?.session?.goBack()
             }
-            "summarize" -> Toast.makeText(
-                this, "AI page summaries are not available in this build yet.", Toast.LENGTH_LONG
-            ).show()
+            "summarize" -> summarizeCurrentPage()
             "none" -> Unit
             else -> openTab(homeUrl)
         }
@@ -1773,6 +1783,99 @@ class MainActivity : ComponentActivity() {
                     false
                 }
                 else -> false
+            }
+        }
+    }
+
+
+    private fun summarizeCurrentPage() {
+        val tab = activeTab()
+        if (tab == null || tab.url.isBlank() || tab.url == homeUrl) {
+            Toast.makeText(this, "Open a webpage before creating a summary.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        Toast.makeText(this, "Reading page text…", Toast.LENGTH_SHORT).show()
+        val script = """(() => JSON.stringify({
+            title: document.title || location.hostname,
+            text: (document.body ? document.body.innerText : "").slice(0, 24000),
+            url: location.href
+        }))()"""
+        tab.session.evaluateJavaScript(script) { raw ->
+            runOnUiThread {
+                if (isFinishing || isDestroyed || activeTab()?.id != tab.id) return@runOnUiThread
+                val page = runCatching { JSONObject(raw ?: "") }.getOrNull()
+                val title = page?.optString("title").orEmpty().ifBlank { "Page summary" }
+                val body = page?.optString("text").orEmpty().replace(Regex("\\\\s+"), " ").trim()
+                if (body.length < 180) {
+                    Toast.makeText(this, "Not enough readable page text to summarize.", Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                val summaryText = createExtractiveSummary(body)
+                val summaryWithUrl = "$title\n\n$summaryText\n\nOn-device extractive summary • " + tab.url
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Page summary")
+                    .setMessage(summaryWithUrl)
+                    .setPositiveButton("Copy") { _, _ ->
+                        val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Page summary", "$title\n\n$summaryText"))
+                        Toast.makeText(this, "Summary copied.", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNeutralButton("Share") { _, _ ->
+                        val share = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, summaryWithUrl)
+                        }
+                        startActivity(Intent.createChooser(share, "Share summary"))
+                    }
+                    .setNegativeButton("Close", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun createExtractiveSummary(text: String): String {
+        val sentences = Regex("(?<=[.!?])\\\\s+").split(text)
+            .map { it.trim() }.filter { it.length in 35..420 }
+        if (sentences.isEmpty()) return text.take(900)
+        val words = Regex("[\\\\p{L}\\\\p{N}]{3,}")
+        val stopWords = setOf("the", "and", "for", "that", "with", "this", "from", "are", "was", "were", "have", "has", "had", "but", "not", "you", "your", "their", "they", "will", "can", "its", "into", "about", "than", "then", "when", "where", "which", "what", "who", "how", "also", "been", "being", "our", "out", "all", "one", "two")
+        val frequencies = mutableMapOf<String, Int>()
+        sentences.forEach { sentence ->
+            words.findAll(sentence.lowercase()).forEach { match ->
+                val word = match.value
+                if (word !in stopWords) frequencies[word] = (frequencies[word] ?: 0) + 1
+            }
+        }
+        return sentences.mapIndexed { index, sentence ->
+            val terms = words.findAll(sentence.lowercase()).map { it.value }.filter { frequencies.containsKey(it) }.toList()
+            val lexical = if (terms.isEmpty()) 0.0 else terms.sumOf { frequencies[it] ?: 0 }.toDouble() / terms.size
+            val position = if (index == 0) 1.25 else if (index < 3) 1.12 else 1.0
+            Triple(index, sentence, lexical * position * if (sentence.length > 240) 0.82 else 1.0)
+        }.sortedByDescending { it.third }.take(5).sortedBy { it.first }
+            .joinToString("\n\n") { it.second }
+    }
+
+    private fun registerShakeDetection() {
+        if (!settings.getBoolean("shake_to_summarize", false)) return
+        val manager = sensorManager ?: (getSystemService(SENSOR_SERVICE) as? SensorManager)?.also { sensorManager = it } ?: return
+        val sensor = accelerometer ?: manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.also { accelerometer = it } ?: return
+        manager.registerListener(shakeListener, sensor, SensorManager.SENSOR_DELAY_UI)
+    }
+
+    private fun unregisterShakeDetection() { sensorManager?.unregisterListener(shakeListener) }
+
+    private val shakeListener = object : SensorEventListener {
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        override fun onSensorChanged(event: SensorEvent) {
+            val now = System.currentTimeMillis()
+            if (now - lastAccelerometerAt < 90L) return
+            lastAccelerometerAt = now
+            val x = event.values[0]; val y = event.values[1]; val z = event.values[2]
+            val delta = kotlin.math.abs(x + y + z - lastAccelX - lastAccelY - lastAccelZ)
+            lastAccelX = x; lastAccelY = y; lastAccelZ = z
+            if (delta > 24f && now - lastShakeAt > 2500L && settings.getBoolean("shake_to_summarize", false)) {
+                lastShakeAt = now
+                summarizeCurrentPage()
             }
         }
     }
@@ -3954,6 +4057,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        registerShakeDetection()
         activeTab()?.session?.setActive(true)
         val openingScreen = settings.getString("homepage_opening_screen", "last_tab")
         val backgroundedAt = settings.getLong("last_backgrounded_at", 0L)
@@ -3966,6 +4070,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        unregisterShakeDetection()
         settings.edit().putLong("last_backgrounded_at", System.currentTimeMillis()).apply()
         persistOpenTabs()
         tabs.forEach { it.session.setActive(false) }
