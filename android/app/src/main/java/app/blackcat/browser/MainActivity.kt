@@ -1087,8 +1087,8 @@ class MainActivity : ComponentActivity() {
         row("Search", searchRegistry.active().displayName) {
             runInBrowser { showSearchSettings() }
         }
-        row("Tabs", "Close manually • ${tabs.size} open") {
-            runInBrowser { showTabs() }
+        row("Tabs", "Layout, tab groups and automatic closing") {
+            runInBrowser { showTabSettings() }
         }
         row("Homepage", "Open on last tab") {
             runInBrowser { navigateHome() }
@@ -1681,6 +1681,139 @@ class MainActivity : ComponentActivity() {
         }
         dataStore.addBookmark(url)
         Toast.makeText(this, "Bookmark saved", Toast.LENGTH_SHORT).show()
+    }
+
+
+    private fun showTabSettings() {
+        settingsScreenVisible = true
+        val backgroundColor = if (isLightAppearance()) 0xFFF5F4F6.toInt() else 0xFF1F1D20.toInt()
+        val dividerColor = if (isLightAppearance()) 0xFFE4E1E5.toInt() else 0xFF403D42.toInt()
+        val textColor = primaryTextColor()
+        val secondary = secondaryTextColor()
+        val screen = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(backgroundColor)
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(screen) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        val toolbar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), 0, dp(12), 0)
+        }
+        toolbar.addView(TextView(this).apply {
+            text = "‹"
+            textSize = 38f
+            gravity = Gravity.CENTER
+            setTextColor(textColor)
+            contentDescription = "Back"
+            setOnClickListener { showSettingsScreen() }
+        }, LinearLayout.LayoutParams(dp(52), dp(60)))
+        toolbar.addView(TextView(this).apply {
+            text = "Tabs"
+            textSize = 25f
+            setTextColor(textColor)
+            setPadding(dp(8), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, dp(60), 1f))
+        screen.addView(toolbar)
+        val scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(28))
+        }
+        scroll.addView(content)
+        screen.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        fun section(label: String) {
+            content.addView(TextView(this).apply {
+                text = label
+                textSize = 14f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(textColor)
+                setPadding(dp(16), dp(22), dp(8), dp(12))
+            })
+        }
+        fun divider() {
+            content.addView(View(this).apply { setBackgroundColor(dividerColor) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { marginStart = dp(16) })
+        }
+        fun choice(title: String, summary: String, key: String, values: List<Pair<String, String>>, defaultValue: String) {
+            val current = settings.getString(key, defaultValue) ?: defaultValue
+            val selectedName = values.firstOrNull { it.first == current }?.second ?: values.first().second
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    val labels = values.map { it.second }.toTypedArray()
+                    val selected = values.indexOfFirst { it.first == current }.coerceAtLeast(0)
+                    android.app.AlertDialog.Builder(this@MainActivity)
+                        .setTitle(title)
+                        .setSingleChoiceItems(labels, selected) { dialog, which ->
+                            settings.edit().putString(key, values[which].first).apply()
+                            dialog.dismiss()
+                            showTabSettings()
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                }
+            }
+            item.addView(TextView(this).apply { text = title; textSize = 16f; setTextColor(textColor) })
+            item.addView(TextView(this).apply {
+                text = "$summary\n$selectedName"
+                textSize = 13f
+                setTextColor(secondary)
+                setPadding(0, dp(4), 0, 0)
+            })
+            content.addView(item)
+            divider()
+        }
+        fun toggle(title: String, summary: String, key: String, defaultValue: Boolean) {
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(14), dp(12), dp(14))
+            }
+            val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            labels.addView(TextView(this).apply { text = title; textSize = 16f; setTextColor(textColor) })
+            labels.addView(TextView(this).apply {
+                text = summary
+                textSize = 13f
+                setTextColor(secondary)
+                setPadding(0, dp(3), dp(8), 0)
+            })
+            item.addView(labels, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val control = Switch(this).apply {
+                isChecked = settings.getBoolean(key, defaultValue)
+                thumbTintList = android.content.res.ColorStateList.valueOf(if (isChecked) accentColor() else secondary)
+                setOnCheckedChangeListener { _, checked -> settings.edit().putBoolean(key, checked).apply() }
+            }
+            item.addView(control)
+            item.setOnClickListener { control.isChecked = !control.isChecked }
+            content.addView(item)
+            divider()
+        }
+
+        section("Tab layout")
+        choice("Tab layout", "Choose how your open tabs are displayed.", "tab_layout",
+            listOf("list" to "List", "grid" to "Grid"), "grid")
+        section("Close tabs")
+        choice("Close tabs", "Automatically close old tabs when the browser starts.",
+            "tab_close_policy", listOf("never" to "Never", "day" to "After one day",
+                "week" to "After one week", "month" to "After one month"), "never")
+        section("Tab organization")
+        toggle("Inactive tabs", "Move tabs you have not viewed for two weeks to the inactive section.", "inactive_tabs_enabled", true)
+        toggle("Tab groups", "Organize tabs into groups you can name and save.", "tab_groups_enabled", true)
+        section("Privacy report")
+        toggle("Enable privacy report", "Show a privacy summary for supported browsing protection events.", "privacy_report_enabled", true)
+
+        setContentView(screen)
+        window.statusBarColor = backgroundColor
+        window.navigationBarColor = backgroundColor
     }
 
     private fun showTabs() {
