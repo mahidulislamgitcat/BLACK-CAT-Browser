@@ -1818,20 +1818,136 @@ class MainActivity : ComponentActivity() {
 
     private fun showTabs() {
         if (tabs.isEmpty()) return
-        val labels = tabs.mapIndexed { index, tab ->
-            "${if (index == activeIndex) "● " else ""}${if (tab.isPrivate) "Private • " else ""}${tab.title.ifBlank { tab.url.ifBlank { "New tab" } }}"
-        }.toTypedArray()
-        val menuItems = labels.toMutableList().apply { add("＋ New tab") }.toTypedArray()
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Open tabs")
-            .setItems(menuItems) { _, which ->
-                if (which == tabs.size) openTab(homeUrl) else {
-                    activeIndex = which
+        val light = isLightAppearance()
+        val backgroundColor = if (light) 0xFFF5F4F6.toInt() else 0xFF1F1D20.toInt()
+        val cardColor = if (light) 0xFFFFFFFF.toInt() else 0xFF302E32.toInt()
+        val textColor = primaryTextColor()
+        val secondary = secondaryTextColor()
+        val dialog = android.app.Dialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            setBackgroundColor(backgroundColor)
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(TextView(this).apply {
+            text = "Tabs  (\${tabs.size})"
+            textSize = 22f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(textColor)
+        }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        header.addView(TextView(this).apply {
+            text = "＋"
+            textSize = 28f
+            gravity = Gravity.CENTER
+            setTextColor(accentColor())
+            setOnClickListener { dialog.dismiss(); openTab(homeUrl) }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        root.addView(header)
+        val scroll = ScrollView(this).apply { clipToPadding = false }
+        val items = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(8), 0, dp(8))
+        }
+        scroll.addView(items)
+        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        val useGrid = settings.getString("tab_layout", "grid") == "grid"
+        var gridRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        fun addTabCard(index: Int) {
+            val tab = tabs[index]
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                background = roundedBackground(if (index == activeIndex) accentColor() else cardColor, 16)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    activeIndex = index
+                    dialog.dismiss()
                     showActiveTab()
                 }
+                setOnLongClickListener {
+                    android.app.AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Tab options")
+                        .setItems(arrayOf("Switch to tab", "Close tab", "Close other tabs")) { _, action ->
+                            when (action) {
+                                0 -> { activeIndex = index; dialog.dismiss(); showActiveTab() }
+                                1 -> { activeIndex = index; dialog.dismiss(); closeCurrentTab() }
+                                2 -> {
+                                    for (other in tabs.indices.reversed()) {
+                                        if (other != index) {
+                                            val removed = tabs.removeAt(other)
+                                            pageHost.removeView(removed.session.view)
+                                            runCatching { removed.session.stop(); removed.session.destroy() }
+                                        }
+                                    }
+                                    activeIndex = 0
+                                    persistOpenTabs()
+                                    dialog.dismiss()
+                                    showActiveTab()
+                                }
+                            }
+                        }.show()
+                    true
+                }
             }
-            .setNegativeButton("Close current tab") { _, _ -> closeCurrentTab() }
-            .show()
+            card.addView(TextView(this).apply {
+                text = if (tab.isPrivate) "◉ Private tab" else "▣ Tab \${index + 1}"
+                textSize = 12f
+                setTextColor(if (index == activeIndex) 0xFF17131D.toInt() else secondary)
+            })
+            card.addView(TextView(this).apply {
+                text = tab.title.ifBlank { tab.url.ifBlank { "New tab" } }
+                textSize = 14f
+                maxLines = 2
+                setTextColor(if (index == activeIndex) 0xFF17131D.toInt() else textColor)
+                setPadding(0, dp(8), 0, dp(10))
+            })
+            card.addView(TextView(this).apply {
+                text = "×"
+                textSize = 20f
+                gravity = Gravity.END
+                setTextColor(if (index == activeIndex) 0xFF17131D.toInt() else textColor)
+                setOnClickListener { activeIndex = index; dialog.dismiss(); closeCurrentTab() }
+            })
+            val params = if (useGrid) LinearLayout.LayoutParams(0, dp(132), 1f) else
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(108))
+            params.setMargins(dp(4), dp(4), dp(4), dp(4))
+            if (useGrid) {
+                gridRow.addView(card, params)
+                if (gridRow.childCount == 2) {
+                    items.addView(gridRow)
+                    gridRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+                }
+            } else {
+                items.addView(card, params)
+            }
+        }
+        tabs.indices.forEach { addTabCard(it) }
+        if (useGrid && gridRow.childCount > 0) items.addView(gridRow)
+        val footer = TextView(this).apply {
+            text = "＋  New tab                         Close current tab"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(textColor)
+            setPadding(dp(12), dp(14), dp(12), dp(14))
+            setOnClickListener { dialog.dismiss(); openTab(homeUrl) }
+            setOnLongClickListener { dialog.dismiss(); closeCurrentTab(); true }
+        }
+        root.addView(footer)
+        dialog.setContentView(root)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+            (resources.displayMetrics.heightPixels * 0.78).toInt())
+        dialog.show()
+        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+            (resources.displayMetrics.heightPixels * 0.78).toInt())
     }
 
     private fun closeCurrentTab() {
