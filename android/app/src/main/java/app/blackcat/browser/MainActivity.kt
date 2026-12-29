@@ -1761,27 +1761,38 @@ class MainActivity : ComponentActivity() {
 
     private fun installPageGestures(page: View) {
         var startY = 0f
+        var lastY = 0f
+        var refreshTriggered = false
+        var toolbarChanged = false
         page.setOnTouchListener { _, event ->
             when (event.action) {
                 android.view.MotionEvent.ACTION_DOWN -> {
                     startY = event.rawY
+                    lastY = startY
+                    refreshTriggered = false
+                    toolbarChanged = false
                     false
                 }
-                android.view.MotionEvent.ACTION_UP -> {
-                    val distance = event.rawY - startY
-                    if (settings.getBoolean("pull_to_refresh", true) &&
-                        startY < dp(110) && distance > dp(100)
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val currentY = event.rawY
+                    val total = currentY - startY
+                    val delta = currentY - lastY
+                    lastY = currentY
+                    if (!refreshTriggered && settings.getBoolean("pull_to_refresh", true) &&
+                        startY < dp(110) && total > dp(105)
                     ) {
+                        refreshTriggered = true
                         activeTab()?.session?.reload()
                     }
-                    if (settings.getBoolean("scroll_hide_toolbar", true)) {
-                        when {
-                            distance < -dp(55) -> navigationBar.visibility = View.GONE
-                            distance > dp(55) -> navigationBar.visibility = View.VISIBLE
-                        }
+                    if (!toolbarChanged && settings.getBoolean("scroll_hide_toolbar", true) &&
+                        kotlin.math.abs(total) > dp(65) && kotlin.math.abs(delta) > dp(2)
+                    ) {
+                        toolbarChanged = true
+                        navigationBar.visibility = if (total < 0) View.GONE else View.VISIBLE
                     }
                     false
                 }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> false
                 else -> false
             }
         }
@@ -1805,7 +1816,7 @@ class MainActivity : ComponentActivity() {
                 if (isFinishing || isDestroyed || activeTab()?.id != tab.id) return@runOnUiThread
                 val page = runCatching { JSONObject(raw ?: "") }.getOrNull()
                 val title = page?.optString("title").orEmpty().ifBlank { "Page summary" }
-                val body = page?.optString("text").orEmpty().replace(Regex("\\\\s+"), " ").trim()
+                val body = page?.optString("text").orEmpty().replace(Regex("\\s+"), " ").trim()
                 if (body.length < 180) {
                     Toast.makeText(this, "Not enough readable page text to summarize.", Toast.LENGTH_LONG).show()
                     return@runOnUiThread
@@ -1834,10 +1845,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun createExtractiveSummary(text: String): String {
-        val sentences = Regex("(?<=[.!?])\\\\s+").split(text)
+        val sentences = Regex("(?<=[.!?])\\s+").split(text)
             .map { it.trim() }.filter { it.length in 35..420 }
         if (sentences.isEmpty()) return text.take(900)
-        val words = Regex("[\\\\p{L}\\\\p{N}]{3,}")
+        val words = Regex("[\\p{L}\\p{N}]{3,}")
         val stopWords = setOf("the", "and", "for", "that", "with", "this", "from", "are", "was", "were", "have", "has", "had", "but", "not", "you", "your", "their", "they", "will", "can", "its", "into", "about", "than", "then", "when", "where", "which", "what", "who", "how", "also", "been", "being", "our", "out", "all", "one", "two")
         val frequencies = mutableMapOf<String, Int>()
         sentences.forEach { sentence ->
