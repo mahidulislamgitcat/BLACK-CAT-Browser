@@ -2041,9 +2041,10 @@ class MainActivity : ComponentActivity() {
         wallpaperRow.addView(settingLabel("Wallpapers", "Choose the home page background"),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val wallpaperPreview = android.widget.ImageView(this).apply {
-            setImageResource(R.drawable.homepage_wallpaper_preview)
             scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
-            background = roundedBackground(surfaceColor(), 18)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR, wallpaperPalette(selectedWallpaper)
+            ).apply { cornerRadius = dp(18).toFloat() }
             clipToOutline = true
             contentDescription = "Current wallpaper preview"
         }
@@ -2057,14 +2058,9 @@ class MainActivity : ComponentActivity() {
                 ) { dialog, which ->
                     val chosen = wallpaperKeys[which]
                     settings.edit().putString("homepage_wallpaper", chosen).apply()
-                    wallpaperPreview.setColorFilter(
-                        when (chosen) {
-                            "violet" -> 0x55A66BFF
-                            "ocean" -> 0x553AABC4
-                            else -> android.graphics.Color.TRANSPARENT
-                        },
-                        android.graphics.PorterDuff.Mode.SRC_ATOP
-                    )
+                    wallpaperPreview.background = GradientDrawable(
+                        GradientDrawable.Orientation.TL_BR, wallpaperPalette(chosen)
+                    ).apply { cornerRadius = dp(18).toFloat() }
                     if (::homePanel.isInitialized) {
                         homePanel.setBackgroundColor(homepageWallpaperColor())
                         buildHomePanel()
