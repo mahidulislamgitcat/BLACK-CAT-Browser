@@ -13,8 +13,9 @@ permissions:
 
 concurrency:
   group: black-cat-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  # Supersede stale queued builds so a runner-starved job cannot block newer commits.
-  cancel-in-progress: true
+  # Keep in-flight main/tag builds alive; only cancel superseded pull-request runs.
+  # GitHub keeps the newest pending run for each group while the current run finishes.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   desktop-tests:
