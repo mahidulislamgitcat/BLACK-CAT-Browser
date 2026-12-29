@@ -34,6 +34,7 @@ interface BrowserEngineSession {
     fun goBack()
     fun goForward()
     fun reload()
+    fun evaluateJavaScript(script: String, callback: (String?) -> Unit) { callback(null) }
     fun stop()
     fun setActive(active: Boolean)
     fun findInPage(query: String?, forward: Boolean, callback: (FindInPageResult) -> Unit) {
