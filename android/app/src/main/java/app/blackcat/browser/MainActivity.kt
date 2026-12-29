@@ -74,6 +74,12 @@ class MainActivity : ComponentActivity() {
     private var pendingImportPassphrase: CharArray? = null
     private lateinit var browserRoot: LinearLayout
     private lateinit var navigationBar: LinearLayout
+    private lateinit var bottomBar: LinearLayout
+    private lateinit var tabBar: LinearLayout
+    private lateinit var tabBarContainer: android.widget.HorizontalScrollView
+    private lateinit var toolbarShortcutButton: Button
+    private var customizeScreenVisible = false
+    private var customizeReturnToSettings = false
     private lateinit var homePanel: ScrollView
     private lateinit var suggestionPanel: LinearLayout
     private var settingsScreenVisible = false
@@ -128,8 +134,11 @@ class MainActivity : ComponentActivity() {
             else -> pageBackgroundColor()
         }
 
-    private fun isLightAppearance(): Boolean =
-        settings.getString("theme_mode", "dark") == "light"
+    private fun isLightAppearance(): Boolean = when (settings.getString("theme_mode", "dark")) {
+        "light" -> true
+        "system" -> (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) != android.content.res.Configuration.UI_MODE_NIGHT_YES
+        else -> false
+    }
 
     private fun pageBackgroundColor(): Int =
         if (isLightAppearance()) 0xFFF0F8FA.toInt() else 0xFF202535.toInt()
@@ -242,12 +251,14 @@ class MainActivity : ComponentActivity() {
             },
             LinearLayout.LayoutParams(dp(44), dp(46)).apply { marginStart = dp(7) }
         )
+        toolbarShortcutButton = chromeButton("+") { performToolbarShortcut() }.apply {
+            contentDescription = "Open a new tab"
+        }
         navigationBar.addView(
-            chromeButton("+") { openTab(homeUrl) }.apply {
-                contentDescription = "Open new tab"
-            },
+            toolbarShortcutButton,
             LinearLayout.LayoutParams(dp(44), dp(46)).apply { marginStart = dp(5) }
         )
+        installAddressBarGestures()
         root.addView(navigationBar)
 
         suggestionPanel = LinearLayout(this).apply {
@@ -257,6 +268,23 @@ class MainActivity : ComponentActivity() {
             visibility = View.GONE
         }
         root.addView(suggestionPanel, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+
+        tabBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+        }
+        tabBarContainer = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            visibility = View.GONE
+            setBackgroundColor(pageBackgroundColor())
+            addView(tabBar, ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        root.addView(tabBarContainer, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ))
 
@@ -289,7 +317,7 @@ class MainActivity : ComponentActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
-        val bottomBar = LinearLayout(this).apply {
+        bottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             setPadding(dp(7), dp(7), dp(7), dp(7))
@@ -333,6 +361,7 @@ class MainActivity : ComponentActivity() {
         )
         bottomBar.addView(tabsButton, LinearLayout.LayoutParams(0, dp(56), 1f))
         root.addView(bottomBar)
+        applyBrowserChromeLayout()
         setContentView(root)
         window.statusBarColor = pageBackgroundColor()
         window.navigationBarColor = surfaceColor()
@@ -603,6 +632,7 @@ class MainActivity : ComponentActivity() {
         val isHome = tab == null || tab.url.isBlank() || tab.url.equals("about:blank", ignoreCase = true)
         homePanel.visibility = if (isHome) View.VISIBLE else View.GONE
         navigationBar.visibility = if (isHome) View.GONE else View.VISIBLE
+        refreshTabStrip()
         statusButton.visibility = if (isHome) View.GONE else View.VISIBLE
         if (tab != null) {
             tab.session.view.visibility = if (isHome) View.GONE else View.VISIBLE
@@ -908,6 +938,15 @@ class MainActivity : ComponentActivity() {
 
     private fun closeSettingsScreen() {
         if (!settingsScreenVisible) return
+        if (customizeScreenVisible) {
+            customizeScreenVisible = false
+            if (customizeReturnToSettings) {
+                customizeReturnToSettings = false
+                showSettingsScreen()
+                return
+            }
+        }
+        customizeReturnToSettings = false
         settingsScreenVisible = false
         setContentView(browserRoot)
         window.statusBarColor = pageBackgroundColor()
@@ -916,6 +955,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showSettingsScreen() {
+        customizeScreenVisible = false
+        customizeReturnToSettings = false
         settingsScreenVisible = true
         val light = isLightAppearance()
         val backgroundColor = if (light) 0xFFF5F4F6.toInt() else 0xFF1F1D20.toInt()
@@ -1148,8 +1189,8 @@ class MainActivity : ComponentActivity() {
         row("Homepage", "Customize shortcuts, sections and opening screen") {
             showHomepageSettings(returnToSettings = true)
         }
-        row("Customize", "Appearance and accent colors") {
-            runInBrowser { showAppearanceSettings() }
+        row("Customize", "Theme, toolbar, shortcuts and gestures") {
+            showCustomizeSettings(returnToSettings = true)
         }
         row("Passwords", "Password manager is not available yet", "COMING SOON", false)
         row("Autofill", "Autofill controls are not available yet", "COMING SOON", false)
@@ -1258,6 +1299,484 @@ class MainActivity : ComponentActivity() {
         window.navigationBarColor = backgroundColor
     }
 
+
+    private fun showCustomizeSettings(returnToSettings: Boolean = false) {
+        settingsScreenVisible = true
+        customizeScreenVisible = true
+        customizeReturnToSettings = returnToSettings
+
+        val light = isLightAppearance()
+        val backgroundColor = if (light) 0xFFF5F4F6.toInt() else 0xFF1F1D20.toInt()
+        val cardColor = if (light) 0xFFFFFFFF.toInt() else 0xFF302E32.toInt()
+        val dividerColor = if (light) 0xFFE4E1E5.toInt() else 0xFF403D42.toInt()
+        val textColor = primaryTextColor()
+        val secondary = secondaryTextColor()
+
+        val screen = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(backgroundColor)
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(screen) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+
+        val toolbar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), 0, dp(12), 0)
+        }
+        toolbar.addView(TextView(this).apply {
+            text = "‹"
+            textSize = 38f
+            gravity = Gravity.CENTER
+            setTextColor(textColor)
+            contentDescription = "Back"
+            setOnClickListener { closeSettingsScreen() }
+        }, LinearLayout.LayoutParams(dp(52), dp(60)))
+        toolbar.addView(TextView(this).apply {
+            text = "Customize"
+            textSize = 25f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(textColor)
+            setPadding(dp(8), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, dp(60), 1f))
+        screen.addView(toolbar)
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(28))
+        }
+        scroll.addView(content, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        screen.addView(scroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+
+        fun section(label: String) {
+            content.addView(TextView(this).apply {
+                text = label
+                textSize = 14f
+                letterSpacing = 0.04f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(textColor)
+                setPadding(dp(16), dp(22), dp(8), dp(10))
+            })
+        }
+        fun divider() {
+            content.addView(View(this).apply { setBackgroundColor(dividerColor) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                    marginStart = dp(16)
+                })
+        }
+        fun option(
+            title: String,
+            summary: String,
+            key: String,
+            defaultValue: String,
+            values: List<Pair<String, String>>
+        ) {
+            val current = settings.getString(key, defaultValue) ?: defaultValue
+            val selectedLabel = values.firstOrNull { it.first == current }?.second
+                ?: values.first().second
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(13), dp(16), dp(13))
+                isClickable = true
+                isFocusable = true
+                background = roundedBackground(cardColor, 12)
+            }
+            val heading = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            heading.addView(TextView(this).apply {
+                text = title
+                textSize = 16f
+                setTextColor(textColor)
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            heading.addView(TextView(this).apply {
+                text = "◉  " + selectedLabel
+                textSize = 13f
+                setTextColor(accentColor())
+                gravity = Gravity.END
+            })
+            item.addView(heading)
+            item.addView(TextView(this).apply {
+                text = summary
+                textSize = 12f
+                setTextColor(secondary)
+                setPadding(0, dp(5), 0, 0)
+            })
+            item.setOnClickListener {
+                val labels = values.map { it.second }.toTypedArray()
+                val selected = values.indexOfFirst { it.first == current }.coerceAtLeast(0)
+                android.app.AlertDialog.Builder(this@MainActivity)
+                    .setTitle(title)
+                    .setSingleChoiceItems(labels, selected) { dialog, which ->
+                        settings.edit().putString(key, values[which].first).apply()
+                        dialog.dismiss()
+                        if (key == "theme_mode") {
+                            recreate()
+                        } else {
+                            applyBrowserChromeLayout()
+                            showCustomizeSettings(returnToSettings)
+                        }
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+            content.addView(item, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(2) })
+            divider()
+        }
+        fun toggle(title: String, summary: String, key: String, defaultValue: Boolean) {
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(13), dp(12), dp(13))
+                background = roundedBackground(cardColor, 12)
+            }
+            val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            labels.addView(TextView(this).apply {
+                text = title
+                textSize = 16f
+                setTextColor(textColor)
+            })
+            labels.addView(TextView(this).apply {
+                text = summary
+                textSize = 12f
+                setTextColor(secondary)
+                setPadding(0, dp(4), dp(8), 0)
+            })
+            item.addView(labels, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val control = Switch(this).apply {
+                isChecked = settings.getBoolean(key, defaultValue)
+                thumbTintList = android.content.res.ColorStateList.valueOf(
+                    if (isChecked) accentColor() else secondary
+                )
+                setOnCheckedChangeListener { _, checked ->
+                    settings.edit().putBoolean(key, checked).apply()
+                    if (key == "show_tab_bar") applyBrowserChromeLayout()
+                }
+            }
+            item.addView(control)
+            item.setOnClickListener { control.isChecked = !control.isChecked }
+            content.addView(item, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(2) })
+            divider()
+        }
+
+        section("App icon")
+        val iconItem = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = roundedBackground(cardColor, 12)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                android.app.AlertDialog.Builder(this@MainActivity)
+                    .setTitle("App icon")
+                    .setMessage("The default BLACK CAT app icon is the only icon currently installed in this build.")
+                    .setPositiveButton("OK", null)
+                    .show()
+            }
+        }
+        iconItem.addView(TextView(this).apply {
+            text = "Select app icon"
+            textSize = 16f
+            setTextColor(textColor)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        iconItem.addView(TextView(this).apply {
+            text = "Default"
+            textSize = 13f
+            setTextColor(secondary)
+        })
+        content.addView(iconItem)
+        divider()
+
+        section("Theme")
+        option("Theme", "Choose Light, Dark, or follow your Android device theme.",
+            "theme_mode", "dark", listOf(
+                "light" to "Light",
+                "dark" to "Dark",
+                "system" to "Follow device theme"
+            ))
+        option("Accent color", "Choose the highlight color used by browser controls.",
+            "theme_accent", "aqua", listOf(
+                "aqua" to "Aqua",
+                "sky" to "Sky",
+                "twilight" to "Twilight",
+                "sunset" to "Sunset",
+                "lava" to "Lava",
+                "obsidian" to "Obsidian"
+            ))
+
+        section("Address bar")
+        option("Address bar location", "Place the address and search field at the top or bottom.",
+            "address_bar_location", "top", listOf(
+                "top" to "Top",
+                "bottom" to "Bottom"
+            ))
+
+        section("Tab bar display")
+        toggle("Show tab bar", "Show a row of open tabs beside the browser toolbar.",
+            "show_tab_bar", false)
+
+        section("Toolbar layout")
+        option("Toolbar layout", "Simple keeps the compact controls; Expanded uses larger controls.",
+            "toolbar_layout", "simple", listOf(
+                "simple" to "Simple",
+                "expanded" to "Expanded"
+            ))
+
+        section("Toolbar shortcut")
+        option("Select a shortcut", "Choose what the shortcut button beside the address bar does.",
+            "toolbar_shortcut", "new_tab", listOf(
+                "new_tab" to "Open a new tab",
+                "share" to "Share",
+                "bookmark" to "Add bookmark",
+                "translate" to "Translate",
+                "homepage" to "Homepage",
+                "back" to "Back",
+                "summarize" to "Summarize pages",
+                "none" to "None"
+            ))
+
+        section("Gestures")
+        toggle("Pull to refresh", "Pull down from the top of a page to reload it.",
+            "pull_to_refresh", true)
+        toggle("Scroll to hide toolbar", "Hide the address bar while scrolling down; reveal it while scrolling up.",
+            "scroll_hide_toolbar", true)
+        toggle("Swipe address bar sideways to switch tabs", "Swipe left or right across the address field to change tabs.",
+            "swipe_address_tabs", true)
+        toggle("Swipe toolbar vertically to see open tabs", "Swipe up or down on the address field to open the tab switcher.",
+            "swipe_toolbar_tabs", true)
+        toggle("Shake to summarize", "AI page summaries are not available in this build yet.",
+            "shake_to_summarize", false)
+
+        setContentView(screen)
+        window.statusBarColor = backgroundColor
+        window.navigationBarColor = backgroundColor
+    }
+
+    private fun applyBrowserChromeLayout() {
+        if (!::browserRoot.isInitialized || !::navigationBar.isInitialized ||
+            !::suggestionPanel.isInitialized || !::tabBarContainer.isInitialized ||
+            !::bottomBar.isInitialized
+        ) return
+
+        val expanded = settings.getString("toolbar_layout", "simple") == "expanded"
+        navigationBar.setPadding(
+            dp(if (expanded) 7 else 10),
+            dp(if (expanded) 10 else 8),
+            dp(if (expanded) 7 else 10),
+            dp(if (expanded) 10 else 8)
+        )
+        addressBar.layoutParams = addressBar.layoutParams.apply {
+            height = dp(if (expanded) 56 else 48)
+        }
+        val buttonWidth = dp(if (expanded) 50 else 44)
+        for (index in 0 until navigationBar.childCount) {
+            val child = navigationBar.getChildAt(index)
+            if (child !== addressBar) {
+                child.layoutParams = child.layoutParams.apply {
+                    width = if (child === forwardButton) dp(40) else buttonWidth
+                    height = dp(if (expanded) 52 else 46)
+                }
+            }
+        }
+        refreshToolbarShortcut()
+        refreshTabStrip()
+
+        browserRoot.removeView(navigationBar)
+        browserRoot.removeView(suggestionPanel)
+        browserRoot.removeView(tabBarContainer)
+        if (settings.getString("address_bar_location", "top") == "bottom") {
+            val index = browserRoot.indexOfChild(bottomBar).coerceAtLeast(0)
+            browserRoot.addView(navigationBar, index)
+            browserRoot.addView(suggestionPanel, index + 1)
+            browserRoot.addView(tabBarContainer, index + 2)
+        } else {
+            browserRoot.addView(navigationBar, 0)
+            browserRoot.addView(suggestionPanel, 1)
+            browserRoot.addView(tabBarContainer, 2)
+        }
+    }
+
+    private fun refreshToolbarShortcut() {
+        if (!::toolbarShortcutButton.isInitialized) return
+        val action = settings.getString("toolbar_shortcut", "new_tab") ?: "new_tab"
+        val expanded = settings.getString("toolbar_layout", "simple") == "expanded"
+        val icon = when (action) {
+            "share" -> "↗"
+            "bookmark" -> "☆"
+            "translate" -> "文"
+            "homepage" -> "⌂"
+            "back" -> "‹"
+            "summarize" -> "✦"
+            "none" -> ""
+            else -> "+"
+        }
+        val label = when (action) {
+            "share" -> "Share"
+            "bookmark" -> "Bookmark"
+            "translate" -> "Translate"
+            "homepage" -> "Home"
+            "back" -> "Back"
+            "summarize" -> "Summary"
+            "none" -> "None"
+            else -> "New tab"
+        }
+        toolbarShortcutButton.text = if (expanded && action != "none") label else icon
+        toolbarShortcutButton.contentDescription = label
+        toolbarShortcutButton.visibility = if (action == "none") View.GONE else View.VISIBLE
+    }
+
+    private fun performToolbarShortcut() {
+        val action = settings.getString("toolbar_shortcut", "new_tab") ?: "new_tab"
+        val url = activeTab()?.url.orEmpty()
+        when (action) {
+            "share" -> {
+                if (url.isBlank() || url == homeUrl) {
+                    Toast.makeText(this, "No page to share yet.", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, url)
+                }
+                runCatching { startActivity(Intent.createChooser(share, "Share page")) }
+                    .onFailure { Toast.makeText(this, "Sharing is not available.", Toast.LENGTH_SHORT).show() }
+            }
+            "bookmark" -> bookmarkCurrentPage()
+            "translate" -> {
+                if (url.isBlank() || url == homeUrl) {
+                    Toast.makeText(this, "Open a page before translating it.", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                navigate("https://translate.google.com/translate?sl=auto&tl=en&u=" + Uri.encode(url))
+            }
+            "homepage" -> navigateHome()
+            "back" -> {
+                if (activeTab()?.session?.canGoBack == true) activeTab()?.session?.goBack()
+            }
+            "summarize" -> Toast.makeText(
+                this, "AI page summaries are not available in this build yet.", Toast.LENGTH_LONG
+            ).show()
+            "none" -> Unit
+            else -> openTab(homeUrl)
+        }
+    }
+
+    private fun refreshTabStrip() {
+        if (!::tabBar.isInitialized || !::tabBarContainer.isInitialized) return
+        tabBar.removeAllViews()
+        tabs.forEachIndexed { index, tab ->
+            val title = tab.title.ifBlank { "Tab " + (index + 1) }
+            val chip = TextView(this).apply {
+                text = (index + 1).toString() + "  " + title.take(18)
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setSingleLine(true)
+                setTextColor(if (index == activeIndex) 0xFF17131D.toInt() else primaryTextColor())
+                background = roundedBackground(
+                    if (index == activeIndex) accentColor() else raisedSurfaceColor(), 14
+                )
+                setPadding(dp(13), dp(8), dp(13), dp(8))
+                setOnClickListener {
+                    activeIndex = index
+                    showActiveTab()
+                }
+            }
+            tabBar.addView(chip, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)
+            ).apply { marginEnd = dp(7) })
+        }
+        tabBarContainer.visibility = if (
+            settings.getBoolean("show_tab_bar", false) && tabs.isNotEmpty()
+        ) View.VISIBLE else View.GONE
+    }
+
+    private fun installAddressBarGestures() {
+        var startX = 0f
+        var startY = 0f
+        addressBar.setOnTouchListener { _, event ->
+            when (event.action) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    startX = event.rawX
+                    startY = event.rawY
+                    false
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    val dx = event.rawX - startX
+                    val dy = event.rawY - startY
+                    if (kotlin.math.abs(dx) > dp(64) &&
+                        settings.getBoolean("swipe_address_tabs", true)
+                    ) {
+                        switchTabByGesture(if (dx < 0) 1 else -1)
+                        true
+                    } else if (kotlin.math.abs(dy) > dp(64) &&
+                        settings.getBoolean("swipe_toolbar_tabs", true)
+                    ) {
+                        showTabs()
+                        true
+                    } else false
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun switchTabByGesture(direction: Int) {
+        if (tabs.size < 2) return
+        val target = (activeIndex + direction).coerceIn(0, tabs.lastIndex)
+        if (target != activeIndex) {
+            activeIndex = target
+            showActiveTab()
+        }
+    }
+
+    private fun installPageGestures(page: View) {
+        var startY = 0f
+        page.setOnTouchListener { _, event ->
+            when (event.action) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    startY = event.rawY
+                    false
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    val distance = event.rawY - startY
+                    if (settings.getBoolean("pull_to_refresh", true) &&
+                        startY < dp(110) && distance > dp(100)
+                    ) {
+                        activeTab()?.session?.reload()
+                    }
+                    if (settings.getBoolean("scroll_hide_toolbar", true)) {
+                        when {
+                            distance < -dp(55) -> navigationBar.visibility = View.GONE
+                            distance > dp(55) -> navigationBar.visibility = View.VISIBLE
+                        }
+                    }
+                    false
+                }
+                else -> false
+            }
+        }
+    }
+
     private fun showAppearanceSettings() {
         val names = arrayOf("Aqua", "Sky", "Twilight", "Sunset", "Lava", "Obsidian")
         val ids = arrayOf("aqua", "sky", "twilight", "sunset", "lava", "obsidian")
@@ -1274,8 +1793,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showThemeModeSettings() {
-        val modes = arrayOf("Dark", "Light")
-        val ids = arrayOf("dark", "light")
+        val modes = arrayOf("Dark", "Light", "Follow device theme")
+        val ids = arrayOf("dark", "light", "system")
         val selected = ids.indexOf(settings.getString("theme_mode", "dark")).coerceAtLeast(0)
         android.app.AlertDialog.Builder(this)
             .setTitle("Choose appearance")
@@ -1396,6 +1915,7 @@ class MainActivity : ComponentActivity() {
                     if (tabs.none { it.id == target.id }) return@runOnUiThreadIfAlive
                     target.title = title
                     if (!target.isPrivate) persistOpenTabs()
+                    refreshTabStrip()
                     if (activeTab()?.id == target.id) {
                         tabsButton.text = "▢\n" + tabs.size.toString()
                     }
@@ -1440,6 +1960,7 @@ class MainActivity : ComponentActivity() {
         pageHost.addView(session.view, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
+        installPageGestures(session.view)
         if (!loadNow) {
             // Deferred restore: keep this session hidden and idle; restoreOpenTabs() finishes the layout.
             session.view.visibility = View.GONE
@@ -1536,6 +2057,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         addressBar.setText(tab.url)
+        refreshTabStrip()
         addressBar.hint = if (tab.isPrivate) "Private browsing" else "Search or enter website"
         tabsButton.text = "▢\n" + tabs.size.toString()
         val engineName = engineRegistry.available().firstOrNull { it.id == tab.engineId }?.displayName
@@ -2513,6 +3035,9 @@ class MainActivity : ComponentActivity() {
         }
         menuRow("⚙", "Settings", "Privacy, appearance and search options", "›") {
             showAppSettings()
+        }
+        menuRow("✦", "Customize browser", "Theme, toolbar, shortcuts and gestures") {
+            showCustomizeSettings()
         }
 
         sectionLabel("More tools")
