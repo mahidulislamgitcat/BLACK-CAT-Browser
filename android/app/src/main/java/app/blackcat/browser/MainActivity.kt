@@ -1498,13 +1498,7 @@ class MainActivity : ComponentActivity() {
             background = roundedBackground(cardColor, 12)
             isClickable = true
             isFocusable = true
-            setOnClickListener {
-                android.app.AlertDialog.Builder(this@MainActivity)
-                    .setTitle("App icon")
-                    .setMessage("The default BLACK CAT app icon is the only icon currently installed in this build.")
-                    .setPositiveButton("OK", null)
-                    .show()
-            }
+            setOnClickListener { showAppIconPicker() }
         }
         iconItem.addView(TextView(this).apply {
             text = "Select app icon"
@@ -1512,7 +1506,11 @@ class MainActivity : ComponentActivity() {
             setTextColor(textColor)
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         iconItem.addView(TextView(this).apply {
-            text = "Default"
+            text = when (settings.getString("app_icon", "classic")) {
+                "midnight" -> "Midnight"
+                "neon" -> "Neon"
+                else -> "Classic"
+            }
             textSize = 13f
             setTextColor(secondary)
         })
@@ -1798,6 +1796,42 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+
+
+    private fun showAppIconPicker() {
+        val ids = arrayOf("classic", "midnight", "neon")
+        val labels = arrayOf("Classic cat", "Midnight purple", "Neon sunset")
+        val selected = ids.indexOf(settings.getString("app_icon", "classic")).coerceAtLeast(0)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Choose app icon")
+            .setSingleChoiceItems(labels, selected) { dialog, which ->
+                val aliases = mapOf(
+                    "classic" to "IconClassic",
+                    "midnight" to "IconMidnight",
+                    "neon" to "IconNeon"
+                )
+                val chosen = ids[which]
+                runCatching {
+                    aliases.forEach { (id, className) ->
+                        val component = android.content.ComponentName(packageName, "$packageName.$className")
+                        packageManager.setComponentEnabledSetting(
+                            component,
+                            if (id == chosen) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                            else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                            android.content.pm.PackageManager.DONT_KILL_APP
+                        )
+                    }
+                    settings.edit().putString("app_icon", chosen).apply()
+                    dialog.dismiss()
+                    Toast.makeText(this, labels[which] + " icon selected. Your launcher may take a moment to refresh.", Toast.LENGTH_LONG).show()
+                    showCustomizeSettings(customizeReturnToSettings)
+                }.onFailure {
+                    Toast.makeText(this, "Could not change the launcher icon: " + (it.localizedMessage ?: "unknown error"), Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
 
     private fun summarizeCurrentPage() {
         val tab = activeTab()
