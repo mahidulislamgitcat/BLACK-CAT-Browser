@@ -33,6 +33,25 @@ class OmniboxResolverTest {
         )
     }
 
+    @Test fun additionalSearchEnginesEncodeQueriesCorrectly() {
+        val providers = listOf(
+            TemplateSearchProvider("yahoo", "Yahoo", "https://search.yahoo.com/search?p={query}"),
+            TemplateSearchProvider("ecosia", "Ecosia", "https://www.ecosia.org/search?q={query}"),
+            TemplateSearchProvider("brave", "Brave Search", "https://search.brave.com/search?q={query}"),
+            TemplateSearchProvider("startpage", "Startpage", "https://www.startpage.com/sp/search?query={query}"),
+            TemplateSearchProvider("qwant", "Qwant", "https://www.qwant.com/?q={query}"),
+            TemplateSearchProvider("mojeek", "Mojeek", "https://www.mojeek.com/search?q={query}"),
+            TemplateSearchProvider("yandex", "Yandex", "https://yandex.com/search/?text={query}")
+        )
+        providers.forEach { provider ->
+            assertTrue(provider.buildSearchUrl("black cat").contains("black+cat"))
+        }
+        assertEquals(
+            "https://search.brave.com/search?q=black+cat",
+            providers.first { it.id == "brave" }.buildSearchUrl("black cat")
+        )
+    }
+
     @Test fun javascriptSchemeIsRejected() {
         assertTrue(OmniboxResolver.resolve("javascript:alert(1)", google) is OmniboxResult.Invalid)
     }
