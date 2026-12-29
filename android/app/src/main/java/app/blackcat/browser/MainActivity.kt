@@ -1493,7 +1493,12 @@ class MainActivity : ComponentActivity() {
                 )
                 setOnCheckedChangeListener { _, checked ->
                     settings.edit().putBoolean(key, checked).apply()
-                    if (key == "show_tab_bar") applyBrowserChromeLayout()
+                    when (key) {
+                        "show_tab_bar" -> applyBrowserChromeLayout()
+                        "shake_to_summarize" -> {
+                            if (checked) registerShakeDetection() else unregisterShakeDetection()
+                        }
+                    }
                 }
             }
             item.addView(control)
@@ -1923,9 +1928,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun registerShakeDetection() {
+        // Keep registration in sync when the option changes while Customize is open.
+        unregisterShakeDetection()
         if (!settings.getBoolean("shake_to_summarize", false)) return
         val manager = sensorManager ?: (getSystemService(SENSOR_SERVICE) as? SensorManager)?.also { sensorManager = it } ?: return
         val sensor = accelerometer ?: manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.also { accelerometer = it } ?: return
+        lastAccelerometerAt = 0L
+        lastAccelX = 0f
+        lastAccelY = 0f
+        lastAccelZ = 0f
         manager.registerListener(shakeListener, sensor, SensorManager.SENSOR_DELAY_UI)
     }
 
