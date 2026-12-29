@@ -870,7 +870,7 @@ class MainActivity : ComponentActivity() {
         val searchField = EditText(this).apply {
             hint = "Search settings"
             textSize = 16f
-            singleLine = true
+            isSingleLine = true
             setTextColor(textColor)
             setHintTextColor(secondary)
             background = null
