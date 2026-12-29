@@ -131,6 +131,14 @@ class MainActivity : ComponentActivity() {
         buildBrowserUi()
         if (settings.getBoolean("onboarding_complete", false)) {
             restoreOpenTabs()
+            if (settings.getBoolean("reopen_customize_after_recreate", false)) {
+                val returnToSettings = settings.getBoolean("customize_return_to_settings", false)
+                settings.edit()
+                    .remove("reopen_customize_after_recreate")
+                    .remove("customize_return_to_settings")
+                    .apply()
+                showCustomizeSettings(returnToSettings)
+            }
         } else {
             showOnboarding()
         }
@@ -1437,7 +1445,13 @@ class MainActivity : ComponentActivity() {
                     .setSingleChoiceItems(labels, selected) { dialog, which ->
                         settings.edit().putString(key, values[which].first).apply()
                         dialog.dismiss()
-                        if (key == "theme_mode") {
+                        if (key == "theme_mode" || key == "theme_accent") {
+                            // Rebuild every browser surface so theme and accent changes are
+                            // applied consistently, then return to the same Customize screen.
+                            settings.edit()
+                                .putBoolean("reopen_customize_after_recreate", true)
+                                .putBoolean("customize_return_to_settings", returnToSettings)
+                                .apply()
                             recreate()
                         } else {
                             applyBrowserChromeLayout()
