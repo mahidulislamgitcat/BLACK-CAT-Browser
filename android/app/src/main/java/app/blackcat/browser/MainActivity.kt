@@ -1227,7 +1227,7 @@ class MainActivity : ComponentActivity() {
             background = GradientDrawable().apply {
                 setColor(sheetColor)
                 val radius = dp(30).toFloat()
-                cornerRadii = floatArrayOf(radius, radius, radius, radius, radius, radius, radius, radius)
+                cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
             }
         }
 
