@@ -1908,20 +1908,20 @@ class MainActivity : ComponentActivity() {
         }
         toolbar.addView(TextView(this).apply {
             text = "‹"
-            textSize = 40f
+            textSize = 43f
             gravity = Gravity.CENTER
             setTextColor(textColor)
             contentDescription = "Back"
             setOnClickListener {
                 if (returnToSettings) showSettingsScreen() else closeSettingsScreen()
             }
-        }, LinearLayout.LayoutParams(dp(54), dp(64)))
+        }, LinearLayout.LayoutParams(dp(58), dp(72)))
         toolbar.addView(TextView(this).apply {
             text = "Homepage"
-            textSize = 27f
+            textSize = 31f
             setTextColor(textColor)
             setPadding(dp(8), 0, 0, 0)
-        }, LinearLayout.LayoutParams(0, dp(64), 1f))
+        }, LinearLayout.LayoutParams(0, dp(72), 1f))
         screen.addView(toolbar)
 
         val scroll = ScrollView(this).apply {
@@ -1931,69 +1931,63 @@ class MainActivity : ComponentActivity() {
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(10), dp(20), dp(32))
+            setPadding(dp(20), dp(5), dp(20), dp(34))
         }
         scroll.addView(content)
         screen.addView(scroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ))
 
-        fun section(label: String) {
+        fun section(label: String, topPadding: Int = 19) {
             content.addView(TextView(this).apply {
                 text = label
-                textSize = 15f
+                textSize = 17f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setTextColor(textColor)
-                setPadding(0, dp(21), 0, dp(11))
+                setPadding(0, dp(topPadding), 0, dp(10))
             })
         }
 
-        fun addDivider() {
+        fun addDivider(topMargin: Int = 0) {
             content.addView(View(this).apply { setBackgroundColor(dividerColor) },
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                    if (topMargin > 0) this.topMargin = dp(topMargin)
+                })
         }
 
-        fun settingLabels(title: String, summary: String): LinearLayout {
-            val labels = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            labels.addView(TextView(this).apply {
+        fun settingLabel(title: String, summary: String): TextView =
+            TextView(this).apply {
                 text = title
-                textSize = 19f
+                textSize = 22f
                 setTextColor(textColor)
-            })
-            if (summary.isNotBlank()) {
-                labels.addView(TextView(this).apply {
-                    text = summary
-                    textSize = 12f
-                    setTextColor(secondary)
-                    setPadding(0, dp(4), dp(8), 0)
-                })
+                contentDescription = if (summary.isBlank()) title else "$title. $summary"
+                gravity = Gravity.CENTER_VERTICAL
+                maxLines = 2
             }
-            return labels
-        }
 
         fun addSwitch(title: String, summary: String, key: String, defaultValue: Boolean) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(2), dp(14), dp(2), dp(14))
-                minimumHeight = dp(76)
+                setPadding(dp(2), dp(13), dp(2), dp(13))
+                minimumHeight = dp(82)
             }
-            row.addView(settingLabels(title, summary),
+            row.addView(settingLabel(title, summary),
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             val control = Switch(this).apply {
                 isChecked = settings.getBoolean(key, defaultValue)
+                scaleX = 1.14f
+                scaleY = 1.14f
                 thumbTintList = android.content.res.ColorStateList.valueOf(
                     if (isChecked) accentColor() else secondary
                 )
+                contentDescription = "$title switch"
                 setOnCheckedChangeListener { _, checked ->
                     settings.edit().putBoolean(key, checked).apply()
                     buildHomePanel()
                 }
             }
-            row.addView(control, LinearLayout.LayoutParams(dp(62), dp(54)))
+            row.addView(control, LinearLayout.LayoutParams(dp(78), dp(58)))
             row.setOnClickListener { control.isChecked = !control.isChecked }
             content.addView(row)
             addDivider()
@@ -2003,28 +1997,32 @@ class MainActivity : ComponentActivity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(2), dp(12), dp(2), dp(12))
-                minimumHeight = dp(70)
+                setPadding(dp(14), dp(10), dp(2), dp(10))
+                minimumHeight = dp(72)
             }
-            row.addView(settingLabels(title, summary),
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             val control = android.widget.CheckBox(this).apply {
                 isChecked = settings.getBoolean(key, defaultValue)
+                scaleX = 1.16f
+                scaleY = 1.16f
                 buttonTintList = android.content.res.ColorStateList.valueOf(
                     if (isChecked) accentColor() else secondary
                 )
+                contentDescription = "$title checkbox"
                 setOnCheckedChangeListener { _, checked ->
                     settings.edit().putBoolean(key, checked).apply()
                     buildHomePanel()
                 }
             }
-            row.addView(control, LinearLayout.LayoutParams(dp(52), dp(52)))
+            row.addView(control, LinearLayout.LayoutParams(dp(48), dp(54)))
+            row.addView(settingLabel(title, summary), LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+            ).apply { marginStart = dp(14) })
             row.setOnClickListener { control.isChecked = !control.isChecked }
             content.addView(row)
             addDivider()
         }
 
-        section("Wallpapers")
+        section("Wallpapers", 8)
         val wallpaperNames = arrayOf("Midnight", "Violet glow", "Ocean blue")
         val wallpaperKeys = arrayOf("midnight", "violet", "ocean")
         fun wallpaperPalette(key: String): IntArray = when (key) {
@@ -2036,37 +2034,37 @@ class MainActivity : ComponentActivity() {
         val wallpaperRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = roundedBackground(
-                if (isLightAppearance()) 0xFFFFFFFF.toInt() else 0xFF302E32.toInt(), 18
-            )
+            setPadding(0, dp(5), 0, dp(10))
             isClickable = true
             isFocusable = true
         }
-        val wallpaperPreview = View(this).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR, wallpaperPalette(selectedWallpaper)
-            ).apply { cornerRadius = dp(14).toFloat() }
+        wallpaperRow.addView(settingLabel("Wallpapers", "Choose the home page background"),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val wallpaperPreview = android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.homepage_wallpaper_preview)
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            background = roundedBackground(surfaceColor(), 18)
+            clipToOutline = true
+            contentDescription = "Current wallpaper preview"
         }
-        wallpaperRow.addView(wallpaperPreview, LinearLayout.LayoutParams(dp(88), dp(76)))
-        wallpaperRow.addView(settingLabels("Choose a wallpaper", "Preview and select a home background"),
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(14)
-            })
-        wallpaperRow.addView(TextView(this).apply {
-            text = "›"
-            textSize = 27f
-            setTextColor(textColor)
-        })
+        wallpaperRow.addView(wallpaperPreview, LinearLayout.LayoutParams(dp(138), dp(80)))
         wallpaperRow.setOnClickListener {
             android.app.AlertDialog.Builder(this)
                 .setTitle("Choose a wallpaper")
-                .setSingleChoiceItems(wallpaperNames, wallpaperKeys.indexOf(selectedWallpaper).coerceAtLeast(0)) { dialog, which ->
+                .setSingleChoiceItems(
+                    wallpaperNames,
+                    wallpaperKeys.indexOf(selectedWallpaper).coerceAtLeast(0)
+                ) { dialog, which ->
                     val chosen = wallpaperKeys[which]
                     settings.edit().putString("homepage_wallpaper", chosen).apply()
-                    wallpaperPreview.background = GradientDrawable(
-                        GradientDrawable.Orientation.TL_BR, wallpaperPalette(chosen)
-                    ).apply { cornerRadius = dp(14).toFloat() }
+                    wallpaperPreview.setColorFilter(
+                        when (chosen) {
+                            "violet" -> 0x55A66BFF
+                            "ocean" -> 0x553AABC4
+                            else -> android.graphics.Color.TRANSPARENT
+                        },
+                        android.graphics.PorterDuff.Mode.SRC_ATOP
+                    )
                     if (::homePanel.isInitialized) {
                         homePanel.setBackgroundColor(homepageWallpaperColor())
                         buildHomePanel()
@@ -2081,29 +2079,28 @@ class MainActivity : ComponentActivity() {
         ))
         addDivider()
 
-        section("Shortcuts")
         addSwitch("Shortcuts", "Show quick-access tiles on the home page.",
             "homepage_shortcuts_enabled", true)
         addCheckbox("Sponsored shortcuts",
-            "Allow sponsored shortcut placements; this build does not serve sponsored content.",
+            "Sponsored placements are not served in this build.",
             "homepage_sponsored_shortcuts", true)
 
-        section("Home page sections")
         addSwitch("Privacy report", "Show the privacy protection summary on the home page.",
             "homepage_privacy_report_enabled", true)
         addSwitch("Continue", "Show a link to the last page you visited.",
             "homepage_continue_enabled", false)
-        addSwitch("Bookmarks", "Show your saved bookmarks on the home page.",
+        addSwitch("Bookmarks", "Show saved bookmarks on the home page.",
             "homepage_bookmarks_enabled", false)
         addSwitch("Recently visited", "Show recent browsing history on the home page.",
             "homepage_recently_visited_enabled", false)
-        addSwitch("Stories", "Show the Stories area when a stories feed is available.",
+        addSwitch("Stories", "Stories feed is not connected in this build.",
             "homepage_stories_enabled", true)
         addCheckbox("Sponsored stories",
-            "Allow sponsored story placements; no sponsored stories are served by this build.",
+            "Sponsored placements are not served in this build.",
             "homepage_sponsored_stories", true)
 
-        section("Opening screen")
+        addDivider(10)
+        section("Opening screen", 18)
         val openingOptions = listOf(
             "homepage" to "Homepage",
             "last_tab" to "Last tab",
@@ -2118,11 +2115,12 @@ class MainActivity : ComponentActivity() {
             val radio = android.widget.RadioButton(this).apply {
                 id = View.generateViewId()
                 text = option.second
-                textSize = 19f
+                textSize = 22f
                 setTextColor(textColor)
                 buttonTintList = android.content.res.ColorStateList.valueOf(accentColor())
-                setPadding(dp(2), dp(11), dp(6), dp(11))
-                minHeight = dp(66)
+                setPadding(dp(2), dp(13), dp(6), dp(13))
+                minHeight = dp(76)
+                contentDescription = option.second
             }
             openingIds[option.first] = radio.id
             radioGroup.addView(radio, android.widget.RadioGroup.LayoutParams(
@@ -2137,11 +2135,12 @@ class MainActivity : ComponentActivity() {
             }
         }
         content.addView(radioGroup)
+
         content.addView(TextView(this).apply {
-            text = "Your choices are saved on this device and apply the next time BLACK CAT starts."
-            textSize = 12f
+            text = "Your choices are saved on this device."
+            textSize = 13f
             setTextColor(secondary)
-            setPadding(dp(2), dp(12), dp(2), dp(8))
+            setPadding(dp(2), dp(13), dp(2), dp(10))
         })
 
         setContentView(screen)
@@ -3439,6 +3438,14 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         activeTab()?.session?.setActive(true)
+        val openingScreen = settings.getString("homepage_opening_screen", "last_tab")
+        val backgroundedAt = settings.getLong("last_backgrounded_at", 0L)
+        val inactiveForFourHours = backgroundedAt > 0L &&
+            System.currentTimeMillis() - backgroundedAt >= 4L * 60L * 60L * 1000L
+        if (openingScreen == "homepage_after_four_hours" && inactiveForFourHours) {
+            settings.edit().putLong("last_backgrounded_at", 0L).apply()
+            window.decorView.post { if (!isFinishing && !isDestroyed) openTab(homeUrl) }
+        }
     }
 
     override fun onStop() {
