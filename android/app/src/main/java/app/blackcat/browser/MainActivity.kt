@@ -1249,7 +1249,7 @@ class MainActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(4), 0, dp(8))
         }
-        scroll.addView(content, ScrollView.LayoutParams(
+        scroll.addView(content, ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ))
         sheet.addView(scroll, LinearLayout.LayoutParams(
