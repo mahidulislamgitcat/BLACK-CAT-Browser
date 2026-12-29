@@ -11,11 +11,9 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: black-cat-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  # Keep in-flight main/tag builds alive; only cancel superseded pull-request runs.
-  # GitHub keeps the newest pending run for each group while the current run finishes.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+# Intentionally omit workflow-level concurrency. GitHub's concurrency groups
+# replace older pending runs when newer pushes arrive, even with
+# cancel-in-progress: false. Every main/tag push must retain its own full CI run.
 
 jobs:
   desktop-tests:
