@@ -1800,7 +1800,7 @@ class MainActivity : ComponentActivity() {
 
     private fun showAppIconPicker() {
         val ids = arrayOf("classic", "midnight", "neon")
-        val labels = arrayOf("Classic cat", "Midnight purple", "Neon sunset")
+        val labels = arrayOf("Original BLACK CAT logo", "Midnight purple cat", "Neon sunset cat")
         val selected = ids.indexOf(settings.getString("app_icon", "classic")).coerceAtLeast(0)
         android.app.AlertDialog.Builder(this)
             .setTitle("Choose app icon")
