@@ -906,11 +906,6 @@ class MainActivity : ComponentActivity() {
         showSettingsScreen()
     }
 
-    override fun onStop() {
-        settings.edit().putLong("last_backgrounded_at", System.currentTimeMillis()).apply()
-        super.onStop()
-    }
-
     private fun closeSettingsScreen() {
         if (!settingsScreenVisible) return
         settingsScreenVisible = false
@@ -3447,6 +3442,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        settings.edit().putLong("last_backgrounded_at", System.currentTimeMillis()).apply()
         persistOpenTabs()
         tabs.forEach { it.session.setActive(false) }
         super.onStop()
