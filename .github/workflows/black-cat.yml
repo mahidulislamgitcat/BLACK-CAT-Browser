@@ -195,8 +195,8 @@ jobs:
           - os: windows-latest
             artifact: black-cat-windows
             command: desktop
-          # Use the supported Intel macOS pool while hosted ARM64 capacity is constrained.
-          - os: macos-26-intel
+          # Use the established Intel macOS 15 runner pool for the desktop package build.
+          - os: macos-15-intel
             artifact: black-cat-macos
             command: desktop
     runs-on: ${{ matrix.os }}
