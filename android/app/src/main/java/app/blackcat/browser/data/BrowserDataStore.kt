@@ -152,8 +152,16 @@ class BrowserDataStore(context: Context) {
     fun removeBookmarkFolder(folderId: String): Boolean {
         val folders = bookmarkFolders()
         val target = folders.firstOrNull { it.id == folderId } ?: return false
-        persistBookmarkFolders(folders.map { if (it.parentId == folderId) it.copy(parentId = target.parentId) else it })
-        persistBookmarkEntries(bookmarkEntries().map { if (it.folderId == folderId) it.copy(folderId = target.parentId) else it })
+        persistBookmarkFolders(
+            folders.filterNot { it.id == folderId }.map {
+                if (it.parentId == folderId) it.copy(parentId = target.parentId) else it
+            }
+        )
+        persistBookmarkEntries(
+            bookmarkEntries().map {
+                if (it.folderId == folderId) it.copy(folderId = target.parentId) else it
+            }
+        )
         return true
     }
 
