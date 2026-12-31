@@ -140,9 +140,9 @@ class BrowserDataStore(context: Context) {
         var changed = true
         while (changed) {
             changed = false
-            folders.filter { it.parentId in descendants }.forEach { if (descendants.add(it.id)) changed = true }
+            folders.filter { it.parentId != null && it.parentId in descendants }.forEach { if (descendants.add(it.id)) changed = true }
         }
-        if (parentId in descendants) return false
+        if (parentId != null && parentId in descendants) return false
         if (folders.any { it.id != folderId && it.parentId == parentId && it.name.equals(target.name, true) }) return false
         persistBookmarkFolders(folders.map { if (it.id == folderId) it.copy(parentId = parentId) else it })
         return true
