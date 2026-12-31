@@ -178,7 +178,8 @@ class BookmarkManager(
             }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = dp(5) })
             toolbar.addView(iconButton("＋", "Add folder") { showAddFolderDialog() },
                 LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = dp(5) })
-            val more = iconButton("⋮", "More bookmark options") { showOptionsMenu(it) }
+            val more = iconButton("⋮", "More bookmark options") { }
+            more.setOnClickListener { showOptionsMenu(more) }
             toolbar.addView(more, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = dp(5) })
         }
         root.addView(toolbar)
