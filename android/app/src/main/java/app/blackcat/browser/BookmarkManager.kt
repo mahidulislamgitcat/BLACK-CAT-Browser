@@ -491,7 +491,7 @@ class BookmarkManager(
             setPadding(dp(3), dp(3), dp(2), 0)
         })
         if (detailed) {
-            card.addView(label("Added ${android.text.format.DateFormat.getDateFormat(activity).format(entry.createdAt)}",
+            card.addView(label("Added ${android.text.format.DateFormat.getDateFormat(activity).format(java.util.Date(entry.createdAt))}",
                 10f, secondaryColor).apply { setPadding(dp(3), dp(5), dp(2), 0) })
         }
         if (selectionMode) {
@@ -774,7 +774,7 @@ class BookmarkManager(
         var changed = true
         while (changed) {
             changed = false
-            folders.filter { it.parentId == id || it.parentId in result }.forEach {
+            folders.filter { it.parentId == id || (it.parentId != null && it.parentId in result) }.forEach {
                 if (result.add(it.id)) changed = true
             }
         }
