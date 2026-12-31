@@ -222,7 +222,7 @@ class BookmarkManager(
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(3), 0, dp(20))
         }
-        scroll.addView(listContainer, ScrollView.LayoutParams(
+        scroll.addView(listContainer, ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ))
         root.addView(scroll, LinearLayout.LayoutParams(
