@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var engineRegistry: BrowserEngineRegistry
     private lateinit var searchRegistry: SearchProviderRegistry
     private lateinit var dataStore: BrowserDataStore
+    private lateinit var bookmarkManager: BookmarkManager
     private val settings by lazy { getSharedPreferences("blackcat_settings", MODE_PRIVATE) }
     private val homeUrl = "about:blank"
     private val downloadQueue = ArrayDeque<BrowserDownloadRequest>()
@@ -111,6 +112,7 @@ class MainActivity : ComponentActivity() {
             }
         })
         dataStore = BrowserDataStore(applicationContext)
+        bookmarkManager = BookmarkManager(this, dataStore) { url -> navigate(url) }
         engineRegistry = BrowserEngineRegistry(
             engines = listOf(GeckoViewEngine()),
             defaultEngineId = settings.getString("engine_id", "gecko") ?: "gecko"
@@ -3270,6 +3272,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showSavedItems(items: List<String>, title: String) {
+        if (title == "Bookmarks") {
+            bookmarkManager.show()
+            return
+        }
         if (items.isEmpty()) {
             Toast.makeText(this, "No $title yet", Toast.LENGTH_SHORT).show()
             return
