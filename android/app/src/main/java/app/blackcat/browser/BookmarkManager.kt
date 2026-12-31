@@ -289,9 +289,22 @@ class BookmarkManager(
                 setPadding(dp(5), dp(16), 0, dp(7))
             })
             val viewMode = preferences.getString("bookmarks_view", "icons")
+            val thumbnailSize = preferences.getString("bookmarks_thumbnail_size", "medium")
+            val iconColumns = when (thumbnailSize) {
+                "small" -> 4
+                "large" -> 2
+                else -> 3
+            }
+            val thumbnailColumns = when (thumbnailSize) {
+                "small" -> 3
+                "large" -> 1
+                else -> 2
+            }
             when (viewMode) {
-                "icon_grid" -> addGrid(container, bookmarks, 3, ::bookmarkCard)
-                "thumbnail_grid" -> addGrid(container, bookmarks, 2) { bookmarkCard(it, detailed = false, thumbnail = true) }
+                "icon_grid" -> addGrid(container, bookmarks, iconColumns, ::bookmarkCard)
+                "thumbnail_grid" -> addGrid(container, bookmarks, thumbnailColumns) {
+                    bookmarkCard(it, detailed = false, thumbnail = true)
+                }
                 "detailed_thumbnails" -> bookmarks.forEach {
                     container.addView(bookmarkCard(it, detailed = true, thumbnail = true))
                 }
@@ -478,8 +491,13 @@ class BookmarkManager(
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         })
+        val previewHeight = when (preferences.getString("bookmarks_thumbnail_size", "medium")) {
+            "small" -> if (detailed) 104 else if (thumbnail) 82 else 74
+            "large" -> if (detailed) 170 else if (thumbnail) 152 else 74
+            else -> if (detailed) 136 else if (thumbnail) 112 else 74
+        }
         card.addView(preview, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(if (detailed) 128 else if (thumbnail) 112 else 74)
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(previewHeight)
         ))
         card.addView(label(entry.title, 13f, primaryColor, true).apply {
             maxLines = if (detailed) 2 else 1
@@ -544,7 +562,8 @@ class BookmarkManager(
         popup.menu.add(0, 4, 3, "Export bookmarks")
         popup.menu.add(0, 5, 4, "Sort by")
         popup.menu.add(0, 6, 5, "View as")
-        popup.menu.add(0, 7, 6, if (selectionMode) "Stop selecting" else "Select")
+        popup.menu.add(0, 8, 6, "Thumbnail size")
+        popup.menu.add(0, 7, 7, if (selectionMode) "Stop selecting" else "Select")
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> showAddBookmarkDialog()
@@ -556,6 +575,7 @@ class BookmarkManager(
                 }
                 5 -> showSortChoices()
                 6 -> showViewChoices()
+                8 -> showThumbnailSizeChoices()
                 7 -> {
                     selectionMode = !selectionMode
                     selectedIds.clear()
@@ -592,6 +612,23 @@ class BookmarkManager(
             .setTitle("View as")
             .setSingleChoiceItems(options, selected) { picker, which ->
                 preferences.edit().putString("bookmarks_view", keys[which]).apply()
+                picker.dismiss()
+                render()
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showThumbnailSizeChoices() {
+        val options = arrayOf("Small", "Medium", "Large")
+        val keys = arrayOf("small", "medium", "large")
+        val selected = keys.indexOf(
+            preferences.getString("bookmarks_thumbnail_size", "medium")
+        ).coerceAtLeast(0)
+        android.app.AlertDialog.Builder(activity)
+            .setTitle("Thumbnail size")
+            .setSingleChoiceItems(options, selected) { picker, which ->
+                preferences.edit().putString("bookmarks_thumbnail_size", keys[which]).apply()
                 picker.dismiss()
                 render()
             }
