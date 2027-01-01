@@ -2,17 +2,22 @@ package app.blackcat.browser
 
 import android.app.Dialog
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.LruCache
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.ScrollView
@@ -25,8 +30,13 @@ import app.blackcat.browser.data.BookmarkFolder
 import app.blackcat.browser.data.BrowserDataStore
 import app.blackcat.browser.data.ImportedBookmark
 import java.io.BufferedReader
+import java.io.ByteArrayOutputStream
 import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 /**
  * Full-screen bookmark library. All bookmark metadata stays in the browser's local profile.
@@ -38,13 +48,17 @@ class BookmarkManager(
     private val onOpenUrl: (String) -> Unit
 ) {
     private val preferences = activity.getSharedPreferences("blackcat_settings", Context.MODE_PRIVATE)
-    private val lightTheme = preferences.getString("theme_mode", "dark") == "light"
-    private val backgroundColor = if (lightTheme) 0xFFF3F7F8.toInt() else 0xFF202535.toInt()
-    private val surfaceColor = if (lightTheme) Color.WHITE else 0xFF292D3D.toInt()
-    private val raisedColor = if (lightTheme) 0xFFE4EEF1.toInt() else 0xFF34394B.toInt()
-    private val primaryColor = if (lightTheme) 0xFF19252D.toInt() else 0xFFF7F8FC.toInt()
-    private val secondaryColor = if (lightTheme) 0xFF657581.toInt() else 0xFFADB6C7.toInt()
-    private val accentColor = if (lightTheme) 0xFF287E8D.toInt() else 0xFF65B6C2.toInt()
+    // Read theme values on demand so a settings change is reflected on the next render.
+    private val lightTheme: Boolean get() = preferences.getString("theme_mode", "dark") == "light"
+    private val backgroundColor: Int get() = if (lightTheme) 0xFFF3F7F8.toInt() else 0xFF202535.toInt()
+    private val surfaceColor: Int get() = if (lightTheme) Color.WHITE else 0xFF292D3D.toInt()
+    private val raisedColor: Int get() = if (lightTheme) 0xFFE4EEF1.toInt() else 0xFF34394B.toInt()
+    private val primaryColor: Int get() = if (lightTheme) 0xFF19252D.toInt() else 0xFFF7F8FC.toInt()
+    private val secondaryColor: Int get() = if (lightTheme) 0xFF657581.toInt() else 0xFFADB6C7.toInt()
+    private val accentColor: Int get() = if (lightTheme) 0xFF287E8D.toInt() else 0xFF65B6C2.toInt()
+    private val faviconCache = object : LruCache<String, Bitmap>(4 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = maxOf(1, value.byteCount / 1024)
+    }
 
     private var dialog: Dialog? = null
     private var currentFolderId: String? = null
@@ -253,11 +267,25 @@ class BookmarkManager(
 
     private fun visibleBookmarks(): List<BookmarkEntry> {
         val query = searchQuery.trim()
+        val folders = dataStore.bookmarkFolders()
+        val scopedFolderIds = mutableSetOf<String?>()
+        if (query.isBlank()) {
+            scopedFolderIds.add(currentFolderId)
+        } else if (currentFolderId == null) {
+            // Searching from the root includes every nested folder.
+            scopedFolderIds.add(null)
+            folders.forEach { scopedFolderIds.add(it.id) }
+        } else {
+            scopedFolderIds.add(currentFolderId)
+            scopedFolderIds.addAll(descendantsOf(currentFolderId!!, folders))
+        }
+
         return dataStore.bookmarkEntries()
-            .filter { it.folderId == currentFolderId }
+            .filter { it.folderId in scopedFolderIds }
             .filter {
                 query.isBlank() || it.title.contains(query, true) ||
-                    it.url.contains(query, true)
+                    it.url.contains(query, true) ||
+                    it.folderId?.let(::folderPath)?.contains(query, true) == true
             }
             .let { entries ->
                 when (preferences.getString("bookmarks_sort", "date")) {
@@ -364,8 +392,10 @@ class BookmarkManager(
     }
 
     private fun folderRow(folder: BookmarkFolder): View {
-        val count = dataStore.bookmarkEntries().count { it.folderId == folder.id }
-        val childCount = dataStore.bookmarkFolders().count { it.parentId == folder.id }
+        val allFolders = dataStore.bookmarkFolders()
+        val subtreeIds = descendantsOf(folder.id, allFolders) + folder.id
+        val count = dataStore.bookmarkEntries().count { it.folderId in subtreeIds }
+        val childCount = subtreeIds.size - 1
         val row = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -418,7 +448,7 @@ class BookmarkManager(
             isClickable = true
             isFocusable = true
         }
-        row.addView(siteIcon(entry.url, if (compact) 38 else 48), LinearLayout.LayoutParams(
+        row.addView(faviconView(entry.url, if (compact) 38 else 48), LinearLayout.LayoutParams(
             dp(if (compact) 38 else 48), dp(if (compact) 38 else 48)
         ))
         val labels = LinearLayout(activity).apply {
@@ -477,20 +507,23 @@ class BookmarkManager(
             isFocusable = true
         }
         val host = Uri.parse(entry.url).host?.removePrefix("www.") ?: entry.url
-        val preview = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
+        val preview = FrameLayout(activity).apply {
             background = rounded(previewColor(entry.url), 12)
-            setPadding(dp(5), dp(7), dp(5), dp(7))
+            clipToOutline = true
         }
-        preview.addView(label(siteInitial(entry.title), if (thumbnail) 34f else 28f, Color.WHITE, true).apply {
-            gravity = Gravity.CENTER
-        })
+        val iconSize = if (detailed) 72 else if (thumbnail) 60 else 42
+        preview.addView(faviconView(entry.url, iconSize), FrameLayout.LayoutParams(
+            dp(iconSize), dp(iconSize), Gravity.CENTER
+        ))
         preview.addView(label(host, 9f, Color.WHITE).apply {
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-        })
+            setPadding(dp(5), dp(2), dp(5), dp(2))
+            setBackgroundColor(0x66000000)
+        }, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(20), Gravity.BOTTOM
+        ))
         val previewHeight = when (preferences.getString("bookmarks_thumbnail_size", "medium")) {
             "small" -> if (detailed) 104 else if (thumbnail) 82 else 74
             "large" -> if (detailed) 170 else if (thumbnail) 152 else 74
@@ -525,12 +558,92 @@ class BookmarkManager(
         return card
     }
 
-    private fun siteIcon(url: String, size: Int): TextView {
-        val host = Uri.parse(url).host.orEmpty()
-        return label(siteInitial(host), 18f, Color.WHITE, true).apply {
-            gravity = Gravity.CENTER
+    private fun faviconView(url: String, size: Int): View {
+        val uri = Uri.parse(url)
+        val host = uri.host.orEmpty()
+        val cacheKey = "${uri.scheme}://${host}:${uri.port}"
+        val frame = FrameLayout(activity).apply {
             background = rounded(previewColor(url), 13)
+            clipToOutline = true
         }
+        val fallback = label(siteInitial(host), 19f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+        }
+        frame.addView(fallback, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        val image = ImageView(activity).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(size / 6), dp(size / 6), dp(size / 6), dp(size / 6))
+            contentDescription = "Website icon for $host"
+            tag = cacheKey
+        }
+        frame.addView(image, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+
+        val cached = faviconCache.get(cacheKey)
+        if (cached != null) {
+            image.setImageBitmap(cached)
+            fallback.visibility = View.GONE
+        } else if (host.isNotBlank() && faviconRequests.add(cacheKey)) {
+            faviconExecutor.execute {
+                val bitmap = fetchFavicon(uri)
+                if (bitmap != null) faviconCache.put(cacheKey, bitmap)
+                faviconRequests.remove(cacheKey)
+                if (bitmap != null) {
+                    activity.runOnUiThread {
+                        if (!activity.isFinishing && !activity.isDestroyed && image.tag == cacheKey) {
+                            image.setImageBitmap(bitmap)
+                            fallback.visibility = View.GONE
+                        }
+                    }
+                }
+            }
+        }
+        return frame
+    }
+
+    /** Fetch conventional favicon paths from the bookmarked site's own origin only. */
+    private fun fetchFavicon(pageUri: Uri): Bitmap? {
+        val candidates = listOf("/favicon.ico", "/favicon.png", "/apple-touch-icon.png")
+        for (path in candidates) {
+            val iconUri = pageUri.buildUpon()
+                .encodedPath(path)
+                .clearQuery()
+                .fragment(null)
+                .build()
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL(iconUri.toString()).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 3500
+                    readTimeout = 3500
+                    instanceFollowRedirects = true
+                    requestMethod = "GET"
+                    setRequestProperty("User-Agent", "BLACK-CAT-Browser/1.5")
+                    setRequestProperty("Accept", "image/*")
+                }
+                if (connection.responseCode !in 200..299) continue
+                if (connection.contentLengthLong > MAX_FAVICON_BYTES) continue
+                val bytes = connection.inputStream.use { input ->
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        if (output.size() + count > MAX_FAVICON_BYTES) return null
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { return it }
+            } catch (_: Exception) {
+                // Try another common icon path if this site does not expose one.
+            } finally {
+                connection?.disconnect()
+            }
+        }
+        return null
     }
 
     private fun siteInitial(value: String): String =
@@ -664,14 +777,20 @@ class BookmarkManager(
                     alert.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                         val url = urlInput.text.toString().trim()
                         val title = titleInput.text.toString().trim()
-                        val before = dataStore.bookmarkEntries().size
-                        dataStore.addBookmark(url, title.ifBlank { null }, currentFolderId)
-                        if (dataStore.bookmarkEntries().size > before) {
-                            Toast.makeText(activity, "Bookmark added", Toast.LENGTH_SHORT).show()
-                            alert.dismiss()
-                            render()
-                        } else {
-                            Toast.makeText(activity, "Enter a valid website address (HTTP or HTTPS).", Toast.LENGTH_LONG).show()
+                        val added = dataStore.addBookmark(url, title.ifBlank { null }, currentFolderId)
+                        when {
+                            added -> {
+                                Toast.makeText(activity, "Bookmark added", Toast.LENGTH_SHORT).show()
+                                alert.dismiss()
+                                render()
+                            }
+                            !dataStore.isValidBookmarkUrl(url) -> {
+                                Toast.makeText(activity, "Enter a valid website address (HTTP or HTTPS).", Toast.LENGTH_LONG).show()
+                            }
+                            dataStore.bookmarkEntries().any { it.url == url } -> {
+                                Toast.makeText(activity, "This page is already bookmarked.", Toast.LENGTH_SHORT).show()
+                            }
+                            else -> Toast.makeText(activity, "Bookmark could not be saved. Please try again.", Toast.LENGTH_LONG).show()
                         }
                     }
                 }
@@ -820,13 +939,13 @@ class BookmarkManager(
     }
 
     private fun folderPath(id: String): String {
-        val folders = dataStore.bookmarkFolders()
+        val byId = dataStore.bookmarkFolders().associateBy { it.id }
         val names = mutableListOf<String>()
-        var current = folders.firstOrNull { it.id == id }
-        var remaining = 10
-        while (current != null && remaining-- > 0) {
+        val visited = mutableSetOf<String>()
+        var current = byId[id]
+        while (current != null && visited.add(current.id)) {
             names.add(current.name)
-            current = current.parentId?.let { parent -> folders.firstOrNull { it.id == parent } }
+            current = current.parentId?.let(byId::get)
         }
         return names.asReversed().joinToString(" / ")
     }
@@ -889,86 +1008,52 @@ class BookmarkManager(
     }
 
     private fun importHtml(uri: Uri) {
-        try {
-            val input = activity.contentResolver.openInputStream(uri)
-                ?: throw IllegalStateException("The selected file could not be opened.")
-            val html = input.use { stream ->
-                val output = StringBuilder()
-                BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { reader ->
-                    val buffer = CharArray(8192)
-                    while (true) {
-                        val count = reader.read(buffer)
-                        if (count < 0) break
-                        if (output.length + count > MAX_IMPORT_CHARS) {
-                            throw IllegalArgumentException("Bookmark file is larger than the 2 MB limit.")
+        importExecutor.execute {
+            try {
+                val input = activity.contentResolver.openInputStream(uri)
+                    ?: throw IllegalStateException("The selected file could not be opened.")
+                val html = input.use { stream ->
+                    val output = StringBuilder()
+                    BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { reader ->
+                        val buffer = CharArray(8192)
+                        while (true) {
+                            val count = reader.read(buffer)
+                            if (count < 0) break
+                            if (output.length + count > MAX_IMPORT_CHARS) {
+                                throw IllegalArgumentException("Bookmark file is larger than the 64 MB safety limit.")
+                            }
+                            output.append(buffer, 0, count)
                         }
-                        output.append(buffer, 0, count)
                     }
+                    output.toString()
                 }
-                output.toString()
-            }
-            val records = parseNetscapeBookmarks(html)
-            val imported = dataStore.importBookmarks(records)
-            Toast.makeText(activity, "Imported $imported bookmarks", Toast.LENGTH_LONG).show()
-            render()
-        } catch (error: Exception) {
-            Toast.makeText(
-                activity,
-                "Import failed: ${error.localizedMessage ?: "Invalid bookmark file."}",
-                Toast.LENGTH_LONG
-            ).show()
-        }
-    }
-
-    private fun parseNetscapeBookmarks(html: String): List<ImportedBookmark> {
-        val tokens = Regex(
-            """(?is)<H3\b[^>]*>(.*?)</H3>|<DL\b[^>]*>|</DL\s*>|<A\b([^>]*)>(.*?)</A>"""
-        )
-        val hrefPattern = Regex("""(?is)\bHREF\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""")
-        val folderStack = mutableListOf<String>()
-        val results = mutableListOf<ImportedBookmark>()
-        var pendingFolder: String? = null
-        for (match in tokens.findAll(html)) {
-            val token = match.value
-            when {
-                token.startsWith("<H3", true) -> {
-                    pendingFolder = decodeHtml(match.groups[1]?.value.orEmpty().stripHtml()).trim()
+                val records = parseNetscapeBookmarks(html)
+                val imported = dataStore.importBookmarks(records)
+                val skipped = (records.size - imported).coerceAtLeast(0)
+                activity.runOnUiThread {
+                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                    Toast.makeText(
+                        activity,
+                        "Imported $imported bookmarks; skipped $skipped duplicates or invalid entries.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    render()
                 }
-                token.startsWith("<DL", true) -> {
-                    val folder = pendingFolder
-                    if (!folder.isNullOrBlank()) folderStack.add(folder)
-                    pendingFolder = null
-                }
-                token.startsWith("</DL", true) -> {
-                    if (folderStack.isNotEmpty()) folderStack.removeAt(folderStack.lastIndex)
-                }
-                token.startsWith("<A", true) -> {
-                    val attributes = match.groups[2]?.value.orEmpty()
-                    val href = hrefPattern.find(attributes)?.let {
-                        it.groups[1]?.value ?: it.groups[2]?.value ?: it.groups[3]?.value
-                    } ?: continue
-                    val title = decodeHtml(match.groups[3]?.value.orEmpty().stripHtml()).trim()
-                    val url = decodeHtml(href).trim()
-                    if (url.startsWith("https://", true) || url.startsWith("http://", true)) {
-                        results.add(ImportedBookmark(url, title.ifBlank { url }, folderStack.toList()))
-                    }
+            } catch (error: Exception) {
+                activity.runOnUiThread {
+                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                    Toast.makeText(
+                        activity,
+                        "Import failed: ${error.localizedMessage ?: "Invalid bookmark file."}",
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
             }
         }
-        return results.distinctBy { it.url }.take(MAX_IMPORT_BOOKMARKS)
     }
 
-    private fun String.stripHtml(): String = replace(Regex("(?is)<[^>]+>"), " ")
-
-    private fun decodeHtml(value: String): String = value
-        .replace("&amp;", "&", true)
-        .replace("&quot;", "\"", true)
-        .replace("&#39;", "'", true)
-        .replace("&apos;", "'", true)
-        .replace("&lt;", "<", true)
-        .replace("&gt;", ">", true)
-        .replace("&#x2F;", "/", true)
-        .replace("&nbsp;", " ", true)
+    private fun parseNetscapeBookmarks(html: String): List<ImportedBookmark> =
+        BookmarkHtmlParser.parse(html)
 
     private fun exportHtml(): String {
         val folders = dataStore.bookmarkFolders()
@@ -977,18 +1062,19 @@ class BookmarkManager(
         out.append("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n")
         out.append("<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n")
         out.append("<TITLE>BLACK CAT Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n")
-        fun writeLevel(parentId: String?, depth: Int) {
-            if (depth > 8) return
+        val exportedFolderIds = mutableSetOf<String>()
+        fun writeLevel(parentId: String?) {
             entries.filter { it.folderId == parentId }.forEach { entry ->
                 out.append("<DT><A HREF=\"${escapeHtml(entry.url)}\">${escapeHtml(entry.title)}</A>\n")
             }
             folders.filter { it.parentId == parentId }.forEach { folder ->
+                if (!exportedFolderIds.add(folder.id)) return@forEach
                 out.append("<DT><H3>${escapeHtml(folder.name)}</H3>\n<DL><p>\n")
-                writeLevel(folder.id, depth + 1)
+                writeLevel(folder.id)
                 out.append("</DL><p>\n")
             }
         }
-        writeLevel(null, 0)
+        writeLevel(null)
         out.append("</DL><p>\n")
         return out.toString()
     }
@@ -1017,7 +1103,10 @@ class BookmarkManager(
     }
 
     companion object {
-        private const val MAX_IMPORT_CHARS = 2 * 1024 * 1024
-        private const val MAX_IMPORT_BOOKMARKS = 500
+        private const val MAX_IMPORT_CHARS = 64 * 1024 * 1024
+        private const val MAX_FAVICON_BYTES = 512 * 1024
+        private val faviconExecutor = Executors.newFixedThreadPool(3)
+        private val importExecutor = Executors.newSingleThreadExecutor()
+        private val faviconRequests = ConcurrentHashMap.newKeySet<String>()
     }
 }
