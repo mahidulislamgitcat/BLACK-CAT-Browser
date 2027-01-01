@@ -71,11 +71,16 @@ internal object BookmarkHtmlParser {
             container.children().forEach(::visitNode)
         }
 
-        document.select("body > dl").forEach { visitList(it, emptyList(), 0) }
-        if (results.isEmpty()) {
-            // Some exporters omit the outer DL. Process top-level lists in the body.
-            document.body().children().filter { it.normalName() == "dl" }
-                .forEach { visitList(it, emptyList(), 0) }
+        fun findRootLists(node: Element) {
+            if (node.normalName() == "dl") {
+                visitList(node, emptyList(), 0)
+                return
+            }
+            node.children().forEach(::findRootLists)
         }
+
+        // Start at the first DL encountered on each body branch. This handles
+        // exporters that wrap the outer list in optional P/other elements.
+        findRootLists(document.body())
         return results
     }}
