@@ -1078,19 +1078,34 @@ class BookmarkManager(
         out.append("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n")
         out.append("<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n")
         out.append("<TITLE>BLACK CAT Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n")
+        val entriesByFolder = entries.groupBy { it.folderId }
+        val foldersByParent = folders.groupBy { it.parentId }
         val exportedFolderIds = mutableSetOf<String>()
-        fun writeLevel(parentId: String?) {
-            entries.filter { it.folderId == parentId }.forEach { entry ->
-                out.append("<DT><A HREF=\"${escapeHtml(entry.url)}\">${escapeHtml(entry.title)}</A>\n")
-            }
-            folders.filter { it.parentId == parentId }.forEach { folder ->
-                if (!exportedFolderIds.add(folder.id)) return@forEach
-                out.append("<DT><H3>${escapeHtml(folder.name)}</H3>\n<DL><p>\n")
-                writeLevel(folder.id)
-                out.append("</DL><p>\n")
+        // Iterative depth-first traversal avoids stack overflow for deeply nested folders.
+        // Each frame is (parentId, folderToOpen, isCloseFrame).
+        val stack = java.util.ArrayDeque<Triple<String?, BookmarkFolder?, Boolean>>()
+        stack.addLast(Triple(null, null, false))
+        while (stack.isNotEmpty()) {
+            val (parentId, folderToOpen, isCloseFrame) = stack.removeLast()
+            when {
+                isCloseFrame -> out.append("</DL><p>\n")
+                folderToOpen != null -> out.append(
+                    "<DT><H3>${escapeHtml(folderToOpen.name)}</H3>\n<DL><p>\n"
+                )
+                else -> {
+                    entriesByFolder[parentId].orEmpty().forEach { entry ->
+                        out.append("<DT><A HREF=\"${escapeHtml(entry.url)}\">${escapeHtml(entry.title)}</A>\n")
+                    }
+                    foldersByParent[parentId].orEmpty().asReversed().forEach { folder ->
+                        if (exportedFolderIds.add(folder.id)) {
+                            stack.addLast(Triple(null, null, true))
+                            stack.addLast(Triple(folder.id, null, false))
+                            stack.addLast(Triple(null, folder, false))
+                        }
+                    }
+                }
             }
         }
-        writeLevel(null)
         out.append("</DL><p>\n")
         return out.toString()
     }
