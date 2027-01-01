@@ -131,7 +131,6 @@ class BrowserDataStore(context: Context) {
         val safeName = name.trim().take(100)
         if (safeName.isBlank()) return null
         val folders = bookmarkFolders()
-        if (folders.size >= MAX_BOOKMARK_FOLDERS) return null
         if (parentId != null && folders.none { it.id == parentId }) return null
         val safeParent = parentId
         if (folders.any { it.parentId == safeParent && it.name.equals(safeName, ignoreCase = true) }) return null
