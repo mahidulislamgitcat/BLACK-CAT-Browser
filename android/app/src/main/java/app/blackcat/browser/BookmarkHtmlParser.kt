@@ -20,54 +20,62 @@ internal object BookmarkHtmlParser {
             val valid = runCatching {
                 val uri = URI(url)
                 (uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) &&
-                    !uri.host.isNullOrBlank() && uri.rawUserInfo == null
+                    !uri.host.isNullOrBlank() && uri.rawUserInfo == null &&
+                    (uri.port == -1 || uri.port in 1..65535)
             }.getOrDefault(false)
             if (!valid || !seenUrls.add(url)) return
-            val title = anchor.text().trim().ifBlank { url }
-            results.add(ImportedBookmark(url, title, folderPath))
+            results.add(ImportedBookmark(url, anchor.text().trim().ifBlank { url }, folderPath))
         }
 
-        fun visit(container: Element, folderPath: List<String>, depth: Int = 0) {
-            // Malformed imports must not be able to cause unbounded recursive traversal.
+        fun visitList(container: Element, folderPath: List<String>, depth: Int) {
             if (depth > 128) return
-            val children = container.children()
-            var pendingFolder: String? = null
-            var index = 0
 
-            while (index < children.size) {
-                val child = children[index]
-                when (child.normalName()) {
-                    "dt" -> {
-                        val heading = child.children().firstOrNull { it.normalName() == "h3" }
-                        if (heading != null) {
-                            val folderName = heading.text().trim()
-                            val nestedList = child.children().firstOrNull { it.normalName() == "dl" }
-                            if (nestedList != null && folderName.isNotBlank()) {
-                                visit(nestedList, folderPath + folderName, depth + 1)
-                            } else {
-                                pendingFolder = folderName.takeIf { it.isNotBlank() }
-                            }
-                        } else {
-                            child.children().filter { it.normalName() == "a" }.forEach {
-                                addAnchor(it, folderPath)
-                            }
-                        }
-                    }
+            // Netscape bookmark exports frequently wrap DT/DL elements in optional P
+            // elements. Keep the pending folder in this list scope while walking those
+            // wrappers; recursing into each wrapper independently loses that context.
+            var pendingFolder: String? = null
+
+            fun visitNode(node: Element) {
+                when (node.normalName()) {
                     "dl" -> {
                         val folderName = pendingFolder
                         pendingFolder = null
-                        visit(child, if (folderName == null) folderPath else folderPath + folderName, depth + 1)
+                        visitList(node, if (folderName.isNullOrBlank()) folderPath else folderPath + folderName, depth + 1)
                     }
-                    "a" -> addAnchor(child, folderPath)
-                    else -> {
-                        if (child.children().isNotEmpty()) visit(child, folderPath, depth + 1)
+                    "dt" -> {
+                        val heading = node.children().firstOrNull { it.normalName() == "h3" }
+                        if (heading != null) {
+                            val name = heading.text().trim()
+                            val nested = node.children().firstOrNull { it.normalName() == "dl" }
+                            if (nested != null && name.isNotBlank()) {
+                                visitList(nested, folderPath + name, depth + 1)
+                                pendingFolder = null
+                            } else {
+                                pendingFolder = name.takeIf { it.isNotBlank() }
+                            }
+                        } else {
+                            node.children().filter { it.normalName() == "a" }.forEach {
+                                addAnchor(it, folderPath)
+                            }
+                            // Non-standard exporters sometimes nest the DL directly in a DT.
+                            node.children().filter { it.normalName() == "dl" }.forEach {
+                                visitList(it, folderPath, depth + 1)
+                            }
+                        }
                     }
+                    "a" -> addAnchor(node, folderPath)
+                    else -> node.children().forEach(::visitNode)
                 }
-                index++
             }
+
+            container.children().forEach(::visitNode)
         }
 
-        visit(document.body(), emptyList())
+        document.select("body > dl").forEach { visitList(it, emptyList(), 0) }
+        if (results.isEmpty()) {
+            // Some exporters omit the outer DL. Process top-level lists in the body.
+            document.body().children().filter { it.normalName() == "dl" }
+                .forEach { visitList(it, emptyList(), 0) }
+        }
         return results
-    }
-}
+    }}
