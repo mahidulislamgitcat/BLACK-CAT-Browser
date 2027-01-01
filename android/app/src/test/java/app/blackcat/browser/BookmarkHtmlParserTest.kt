@@ -40,7 +40,7 @@ class BookmarkHtmlParserTest {
         val bookmarks = BookmarkHtmlParser.parse(html)
 
         assertEquals(1, bookmarks.size)
-        assertEquals(listOf("Reading 📚", "Nested"), bookmarks.single().folderPath)
+        assertEquals(listOf("Reading & 📚", "Nested"), bookmarks.single().folderPath)
         assertEquals("https://example.com/page", bookmarks.single().url)
         assertTrue(bookmarks.none { it.url.startsWith("javascript:", true) })
     }
