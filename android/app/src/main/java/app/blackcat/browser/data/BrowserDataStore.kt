@@ -62,11 +62,13 @@ class BrowserDataStore(context: Context) {
         }
         val json = runCatching { JSONArray(encoded) }.getOrNull() ?: return emptyList()
         val result = mutableListOf<BookmarkEntry>()
+        val validFolderIds = bookmarkFolders().mapTo(mutableSetOf()) { it.id }
         for (index in 0 until json.length()) {
             val item = json.optJSONObject(index) ?: continue
             val url = item.optString("url")
             if (!isSafeWebUrl(url) || result.any { it.url == url }) continue
-            val folderId = item.optString("folderId").takeIf { it.isNotBlank() && it != "null" }
+            val folderId = item.optString("folderId")
+                .takeIf { it.isNotBlank() && it != "null" && it in validFolderIds }
             result.add(
                 BookmarkEntry(
                     id = item.optString("id").take(100).ifBlank { newBookmarkId() },
@@ -127,6 +129,7 @@ class BrowserDataStore(context: Context) {
         }
     }
 
+    @Synchronized
     fun addBookmarkFolder(name: String, parentId: String? = null): BookmarkFolder? {
         val safeName = name.trim().take(100)
         if (safeName.isBlank()) return null
@@ -139,6 +142,7 @@ class BrowserDataStore(context: Context) {
         return folder
     }
 
+    @Synchronized
     fun renameBookmarkFolder(folderId: String, name: String): Boolean {
         val safeName = name.trim().take(100)
         if (safeName.isBlank()) return false
@@ -149,6 +153,7 @@ class BrowserDataStore(context: Context) {
         return true
     }
 
+    @Synchronized
     fun moveBookmark(bookmarkId: String, folderId: String?): Boolean {
         val entries = bookmarkEntries()
         if (entries.none { it.id == bookmarkId }) return false
@@ -157,6 +162,7 @@ class BrowserDataStore(context: Context) {
         return true
     }
 
+    @Synchronized
     fun moveBookmarkFolder(folderId: String, parentId: String?): Boolean {
         val folders = bookmarkFolders()
         val target = folders.firstOrNull { it.id == folderId } ?: return false
@@ -173,23 +179,26 @@ class BrowserDataStore(context: Context) {
         return true
     }
 
-    /** Deleting a folder keeps its contents by moving them to the folder's parent. */
+    /** Deleting a folder keeps its contents by moving them to the folder's parent atomically. */
+    @Synchronized
     fun removeBookmarkFolder(folderId: String): Boolean {
         val folders = bookmarkFolders()
         val target = folders.firstOrNull { it.id == folderId } ?: return false
-        persistBookmarkFolders(
-            folders.filterNot { it.id == folderId }.map {
-                if (it.parentId == folderId) it.copy(parentId = target.parentId) else it
-            }
-        )
-        persistBookmarkEntries(
-            bookmarkEntries().map {
-                if (it.folderId == folderId) it.copy(folderId = target.parentId) else it
-            }
-        )
-        return true
+        val updatedFolders = folders.filterNot { it.id == folderId }.map {
+            if (it.parentId == folderId) it.copy(parentId = target.parentId) else it
+        }
+        val updatedEntries = bookmarkEntries().map {
+            if (it.folderId == folderId) it.copy(folderId = target.parentId) else it
+        }
+        val safeEntries = updatedEntries.filter { isSafeWebUrl(it.url) }.distinctBy { it.url }
+        return prefs.edit()
+            .putString(KEY_BOOKMARK_FOLDERS, bookmarkFoldersJson(updatedFolders).toString())
+            .putString(KEY_BOOKMARK_ENTRIES, bookmarkEntriesJson(safeEntries).toString())
+            .putString(KEY_BOOKMARKS, safeEntries.map { it.url }.joinToString("\n"))
+            .commit()
     }
 
+    @Synchronized
     fun renameBookmark(bookmarkId: String, title: String): Boolean {
         val safeTitle = title.trim().take(200)
         if (safeTitle.isBlank()) return false
@@ -199,10 +208,12 @@ class BrowserDataStore(context: Context) {
         return true
     }
 
+    @Synchronized
     fun removeBookmarkById(bookmarkId: String) {
         persistBookmarkEntries(bookmarkEntries().filterNot { it.id == bookmarkId })
     }
 
+    @Synchronized
     fun removeBookmark(url: String) {
         persistBookmarkEntries(bookmarkEntries().filterNot { it.url == url })
     }
