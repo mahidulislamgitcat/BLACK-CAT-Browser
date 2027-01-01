@@ -261,7 +261,9 @@ class BookmarkManager(
 
     private fun summaryText(): String {
         val entries = visibleBookmarks()
-        val folders = dataStore.bookmarkFolders().count { it.parentId == currentFolderId }
+        val allFolders = dataStore.bookmarkFolders()
+        val folders = if (currentFolderId == null) allFolders.size
+            else descendantsOf(currentFolderId!!, allFolders).size
         return "${entries.size} bookmarks  ·  $folders folders"
     }
 
