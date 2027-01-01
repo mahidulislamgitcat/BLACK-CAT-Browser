@@ -33,17 +33,22 @@ class BrowserDataStore(context: Context) {
         prefs.edit().putString(KEY_HISTORY, items.take(MAX_HISTORY).joinToString("\n")).apply()
     }
     fun history(): List<String> = readList(KEY_HISTORY)
-    fun addBookmark(url: String, title: String? = null, folderId: String? = null) {
-        if (!isSafeWebUrl(url)) return
+    @Synchronized
+    fun addBookmark(url: String, title: String? = null, folderId: String? = null): Boolean {
+        if (!isSafeWebUrl(url)) return false
         val existing = bookmarkEntries()
-        if (existing.any { it.url == url }) return
-        val safeFolder = folderId?.takeIf { id -> bookmarkFolders().any { it.id == id } }
+        if (existing.any { it.url == url }) return false
+        val folders = bookmarkFolders()
+        if (folderId != null && folders.none { it.id == folderId }) return false
         val label = title?.trim()?.take(200)?.takeIf { it.isNotBlank() } ?: bookmarkTitleFromUrl(url)
         persistBookmarkEntries(
-            (listOf(BookmarkEntry(newBookmarkId(), url, label, safeFolder, System.currentTimeMillis())) +
-                existing).take(MAX_BOOKMARKS)
+            listOf(BookmarkEntry(newBookmarkId(), url, label, folderId, System.currentTimeMillis())) +
+                existing
         )
+        return true
     }
+
+    fun isValidBookmarkUrl(url: String): Boolean = isSafeWebUrl(url)
 
     /** Returns structured bookmark records, migrating the original URL-only list on first access. */
     fun bookmarkEntries(): List<BookmarkEntry> {
@@ -72,7 +77,7 @@ class BrowserDataStore(context: Context) {
                 )
             )
         }
-        return result.take(MAX_BOOKMARKS)
+        return result
     }
 
     fun bookmarks(): List<String> = bookmarkEntries().map { it.url }
@@ -95,10 +100,30 @@ class BrowserDataStore(context: Context) {
                 )
             )
         }
-        val validIds = all.map { it.id }.toSet()
-        return all.map { folder ->
-            if (folder.parentId == null || folder.parentId in validIds) folder
+        val byId = all.associateBy { it.id }
+        val normalized = all.map { folder ->
+            if (folder.parentId == null || folder.parentId in byId) folder
             else folder.copy(parentId = null)
+        }
+        // Break corrupted cycles without discarding folders or their contents.
+        val normalizedById = normalized.associateBy { it.id }
+        val cycleMembers = mutableSetOf<String>()
+        normalized.forEach { start ->
+            val visitedAt = mutableMapOf<String, Int>()
+            val chain = mutableListOf<String>()
+            var current: BookmarkFolder? = start
+            while (current != null && current.id !in visitedAt) {
+                visitedAt[current.id] = chain.size
+                chain.add(current.id)
+                current = current.parentId?.let { normalizedById[it] }
+            }
+            if (current != null) {
+                val cycleStart = visitedAt[current.id] ?: chain.size
+                cycleMembers.addAll(chain.drop(cycleStart))
+            }
+        }
+        return normalized.map { folder ->
+            if (folder.id in cycleMembers) folder.copy(parentId = null) else folder
         }
     }
 
@@ -107,7 +132,8 @@ class BrowserDataStore(context: Context) {
         if (safeName.isBlank()) return null
         val folders = bookmarkFolders()
         if (folders.size >= MAX_BOOKMARK_FOLDERS) return null
-        val safeParent = parentId?.takeIf { id -> folders.any { it.id == id } }
+        if (parentId != null && folders.none { it.id == parentId }) return null
+        val safeParent = parentId
         if (folders.any { it.parentId == safeParent && it.name.equals(safeName, ignoreCase = true) }) return null
         val folder = BookmarkFolder(newBookmarkId(), safeName, safeParent, System.currentTimeMillis())
         persistBookmarkFolders(folders + folder)
@@ -182,28 +208,60 @@ class BrowserDataStore(context: Context) {
         persistBookmarkEntries(bookmarkEntries().filterNot { it.url == url })
     }
 
+    @Synchronized
     fun importBookmarks(items: List<ImportedBookmark>): Int {
+        // Build the complete import in memory, then commit all related metadata together.
+        // Existing records are never evicted to make room for imported entries.
+        val entries = bookmarkEntries().toMutableList()
+        val folders = bookmarkFolders().toMutableList()
+        val knownUrls = entries.mapTo(mutableSetOf()) { it.url }
         var imported = 0
-        items.take(MAX_BOOKMARKS).forEach { item ->
-            if (!isSafeWebUrl(item.url)) return@forEach
+
+        items.forEach { item ->
+            val url = item.url.trim()
+            if (!isSafeWebUrl(url) || !knownUrls.add(url)) return@forEach
+
             var parentId: String? = null
-            item.folderPath.map { it.trim().take(100) }.filter { it.isNotBlank() }.take(8).forEach { name ->
-                val existing = bookmarkFolders().firstOrNull {
-                    it.parentId == parentId && it.name.equals(name, ignoreCase = true)
+            item.folderPath.asSequence()
+                .map { it.trim().take(100) }
+                .filter { it.isNotBlank() }
+                .take(128)
+                .forEach { name ->
+                    val existing = folders.firstOrNull {
+                        it.parentId == parentId && it.name.equals(name, ignoreCase = true)
+                    }
+                    val folder = existing ?: BookmarkFolder(
+                        newBookmarkId(), name, parentId, System.currentTimeMillis()
+                    ).also { folders.add(it) }
+                    parentId = folder.id
                 }
-                parentId = existing?.id ?: addBookmarkFolder(name, parentId)?.id ?: parentId
-            }
-            val before = bookmarkEntries().size
-            addBookmark(item.url, item.title, parentId)
-            if (bookmarkEntries().size > before) imported++
+
+            entries.add(
+                BookmarkEntry(
+                    newBookmarkId(), url,
+                    item.title.trim().take(200).ifBlank { bookmarkTitleFromUrl(url) },
+                    parentId, System.currentTimeMillis()
+                )
+            )
+            imported++
         }
+
+        if (imported == 0) return 0
+        val entriesJson = bookmarkEntriesJson(entries)
+        val foldersJson = bookmarkFoldersJson(folders)
+        val urls = entries.filter { isSafeWebUrl(it.url) }.distinctBy { it.url }.map { it.url }
+        val saved = prefs.edit()
+            .putString(KEY_BOOKMARK_ENTRIES, entriesJson.toString())
+            .putString(KEY_BOOKMARKS, urls.joinToString("\n"))
+            .putString(KEY_BOOKMARK_FOLDERS, foldersJson.toString())
+            .commit()
+        check(saved) { "The imported bookmarks could not be saved. Existing bookmarks were kept." }
         return imported
     }
 
-    private fun persistBookmarkEntries(entries: List<BookmarkEntry>) {
-        val json = JSONArray()
-        entries.filter { isSafeWebUrl(it.url) }.take(MAX_BOOKMARKS).forEach { item ->
-            json.put(
+    private fun bookmarkEntriesJson(entries: List<BookmarkEntry>): JSONArray = JSONArray().apply {
+        entries.filter { isSafeWebUrl(it.url) }.distinctBy { it.url }.forEach { item ->
+            put(
                 JSONObject()
                     .put("id", item.id)
                     .put("url", item.url)
@@ -212,17 +270,11 @@ class BrowserDataStore(context: Context) {
                     .put("createdAt", item.createdAt)
             )
         }
-        val safeEntries = entries.filter { isSafeWebUrl(it.url) }.take(MAX_BOOKMARKS)
-        prefs.edit()
-            .putString(KEY_BOOKMARK_ENTRIES, json.toString())
-            .putString(KEY_BOOKMARKS, safeEntries.map { it.url }.joinToString("\n"))
-            .apply()
     }
 
-    private fun persistBookmarkFolders(folders: List<BookmarkFolder>) {
-        val json = JSONArray()
-        folders.take(MAX_BOOKMARK_FOLDERS).forEach { folder ->
-            json.put(
+    private fun bookmarkFoldersJson(folders: List<BookmarkFolder>): JSONArray = JSONArray().apply {
+        folders.distinctBy { it.id }.forEach { folder ->
+            put(
                 JSONObject()
                     .put("id", folder.id)
                     .put("name", folder.name.take(100))
@@ -230,7 +282,18 @@ class BrowserDataStore(context: Context) {
                     .put("createdAt", folder.createdAt)
             )
         }
-        prefs.edit().putString(KEY_BOOKMARK_FOLDERS, json.toString()).apply()
+    }
+
+    private fun persistBookmarkEntries(entries: List<BookmarkEntry>) {
+        val safeEntries = entries.filter { isSafeWebUrl(it.url) }.distinctBy { it.url }
+        prefs.edit()
+            .putString(KEY_BOOKMARK_ENTRIES, bookmarkEntriesJson(safeEntries).toString())
+            .putString(KEY_BOOKMARKS, safeEntries.map { it.url }.joinToString("\n"))
+            .apply()
+    }
+
+    private fun persistBookmarkFolders(folders: List<BookmarkFolder>) {
+        prefs.edit().putString(KEY_BOOKMARK_FOLDERS, bookmarkFoldersJson(folders).toString()).apply()
     }
 
     private fun bookmarkTitleFromUrl(url: String): String = runCatching {
@@ -285,7 +348,7 @@ class BrowserDataStore(context: Context) {
             .put("createdAt", System.currentTimeMillis())
             .put("searchProviderId", searchProviderId)
             .put("history", JSONArray(history().filter(::isSafeWebUrl).take(MAX_HISTORY)))
-            .put("bookmarks", JSONArray(bookmarks().filter(::isSafeWebUrl).take(MAX_HISTORY)))
+            .put("bookmarks", JSONArray(bookmarks().filter(::isSafeWebUrl)))
             .put("bookmarkEntries", JSONArray().apply {
                 bookmarkEntries().forEach { item ->
                     put(JSONObject().put("id", item.id).put("url", item.url).put("title", item.title)
@@ -320,9 +383,11 @@ class BrowserDataStore(context: Context) {
             "This backup version is not supported."
         }
 
-        fun readSafeUrls(key: String, maxItems: Int): List<String> {
+        fun readSafeUrls(key: String, maxItems: Int? = null): List<String> {
             val array = root.optJSONArray(key) ?: JSONArray()
-            require(array.length() <= maxItems) { "Backup contains too many $key entries." }
+            if (maxItems != null) {
+                require(array.length() <= maxItems) { "Backup contains too many $key entries." }
+            }
             val values = mutableListOf<String>()
             for (index in 0 until array.length()) {
                 val value = array.optString(index)
@@ -332,7 +397,7 @@ class BrowserDataStore(context: Context) {
         }
 
         val importedHistory = readSafeUrls("history", MAX_HISTORY)
-        val importedBookmarks = readSafeUrls("bookmarks", MAX_HISTORY)
+        val importedBookmarks = readSafeUrls("bookmarks")
         val foldersArray = root.optJSONArray("bookmarkFolders") ?: JSONArray()
         val importedFolders = mutableListOf<BookmarkFolder>()
         for (index in 0 until foldersArray.length()) {
@@ -351,7 +416,7 @@ class BrowserDataStore(context: Context) {
         val entriesArray = root.optJSONArray("bookmarkEntries")
         val importedEntries = mutableListOf<BookmarkEntry>()
         if (entriesArray != null) {
-            for (index in 0 until minOf(entriesArray.length(), MAX_BOOKMARKS)) {
+            for (index in 0 until entriesArray.length()) {
                 val item = entriesArray.optJSONObject(index) ?: continue
                 val url = item.optString("url")
                 if (!isSafeWebUrl(url) || importedEntries.any { it.url == url }) continue
@@ -507,8 +572,6 @@ class BrowserDataStore(context: Context) {
         private const val KEY_DOWNLOADS = "downloads_v1"
         private const val KEY_OPEN_TABS = "open_tabs_v1"
         private const val MAX_HISTORY = 500
-        private const val MAX_BOOKMARKS = 500
-        private const val MAX_BOOKMARK_FOLDERS = 100
         private const val MAX_OPEN_TABS = 20
         private const val MAX_BACKUP_BYTES = 5 * 1024 * 1024
         private const val MAX_URL_LENGTH = 4096
