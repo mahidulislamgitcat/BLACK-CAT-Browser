@@ -83,4 +83,5 @@ internal object BookmarkHtmlParser {
         // exporters that wrap the outer list in optional P/other elements.
         findRootLists(document.body())
         return results
-    }}
+    }
+}
