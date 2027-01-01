@@ -2457,8 +2457,20 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this, "No page to bookmark yet", Toast.LENGTH_SHORT).show()
             return
         }
-        dataStore.addBookmark(url)
-        Toast.makeText(this, "Bookmark saved", Toast.LENGTH_SHORT).show()
+        when {
+            dataStore.addBookmark(url) -> {
+                Toast.makeText(this, "Bookmark saved", Toast.LENGTH_SHORT).show()
+            }
+            !dataStore.isValidBookmarkUrl(url) -> {
+                Toast.makeText(this, "This page address cannot be bookmarked.", Toast.LENGTH_LONG).show()
+            }
+            dataStore.bookmarkEntries().any { it.url == url } -> {
+                Toast.makeText(this, "This page is already bookmarked.", Toast.LENGTH_SHORT).show()
+            }
+            else -> {
+                Toast.makeText(this, "Bookmark could not be saved. Please try again.", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
 
