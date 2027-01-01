@@ -51,8 +51,6 @@ internal object BookmarkHtmlParser {
                             child.children().filter { it.normalName() == "a" }.forEach {
                                 addAnchor(it, folderPath)
                             }
-                            // Some exporters put anchor elements directly below a DT wrapper.
-                            child.select("> a[href]").forEach { addAnchor(it, folderPath) }
                         }
                     }
                     "dl" -> {
