@@ -620,7 +620,8 @@ class BookmarkManager(
                 connection = (URL(iconUri.toString()).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 3500
                     readTimeout = 3500
-                    instanceFollowRedirects = true
+                    // Do not follow a favicon redirect to an unrelated/private host.
+                    instanceFollowRedirects = false
                     requestMethod = "GET"
                     setRequestProperty("User-Agent", "BLACK-CAT-Browser/1.5")
                     setRequestProperty("Accept", "image/*")
@@ -638,7 +639,20 @@ class BookmarkManager(
                     }
                     output.toByteArray()
                 }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { return it }
+                // Decode at a bounded size; a tiny compressed image can otherwise
+                // expand into a very large bitmap and exhaust the browser process.
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) continue
+                var sampleSize = 1
+                while (bounds.outWidth / sampleSize > 256 || bounds.outHeight / sampleSize > 256) {
+                    sampleSize *= 2
+                }
+                val decodeOptions = BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOptions)?.let { return it }
             } catch (_: Exception) {
                 // Try another common icon path if this site does not expose one.
             } finally {
