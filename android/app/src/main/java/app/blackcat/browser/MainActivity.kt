@@ -1527,10 +1527,29 @@ class MainActivity : ComponentActivity() {
             setTextColor(textColor)
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         iconItem.addView(TextView(this).apply {
-            text = when (settings.getString("app_icon", "classic")) {
+            text = when (settings.getString("app_icon", "original")) {
+                "classic", "original" -> "Original"
+                "retro_web" -> "Retro Web"
+                "pixel_paws" -> "Pixel Paws"
+                "cuddle" -> "Cuddle"
+                "flame" -> "Flame"
+                "minimal" -> "Minimal"
+                "momo" -> "Momo"
+                "cool" -> "Cool"
+                "default" -> "Default"
+                "light" -> "Light"
+                "green" -> "Green"
+                "blue" -> "Blue"
+                "purple" -> "Purple"
+                "dark_purple" -> "Dark Purple"
+                "sunrise" -> "Sunrise"
+                "golden_hour" -> "Golden Hour"
+                "sunset" -> "Sunset"
+                "blue_hour" -> "Blue Hour"
+                "twilight" -> "Twilight"
                 "midnight" -> "Midnight"
-                "neon" -> "Neon"
-                else -> "Classic"
+                "northern_lights" -> "Northern Lights"
+                else -> "Original"
             }
             textSize = 13f
             setTextColor(secondary)
@@ -1820,38 +1839,141 @@ class MainActivity : ComponentActivity() {
 
 
     private fun showAppIconPicker() {
-        val ids = arrayOf("classic", "midnight", "neon")
-        val labels = arrayOf("Original BLACK CAT logo", "Midnight purple cat", "Neon sunset cat")
-        val selected = ids.indexOf(settings.getString("app_icon", "classic")).coerceAtLeast(0)
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Choose app icon")
-            .setSingleChoiceItems(labels, selected) { dialog, which ->
-                val aliases = mapOf(
-                    "classic" to "IconClassic",
-                    "midnight" to "IconMidnight",
-                    "neon" to "IconNeon"
-                )
-                val chosen = ids[which]
-                runCatching {
-                    aliases.forEach { (id, className) ->
-                        val component = android.content.ComponentName(packageName, "$packageName.$className")
-                        packageManager.setComponentEnabledSetting(
-                            component,
-                            if (id == chosen) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                            else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                            android.content.pm.PackageManager.DONT_KILL_APP
-                        )
+        // Every option reuses the exact same original BLACK CAT artwork.
+        // Only the adaptive-icon background resource and display name vary.
+        val options = listOf(
+            Triple("original", "Original", "Featured"),
+            Triple("retro_web", "Retro Web", "Featured"),
+            Triple("pixel_paws", "Pixel Paws", "Featured"),
+            Triple("cuddle", "Cuddle", "Featured"),
+            Triple("flame", "Flame", "Featured"),
+            Triple("minimal", "Minimal", "Featured"),
+            Triple("momo", "Momo", "Featured"),
+            Triple("cool", "Cool", "Featured"),
+            Triple("default", "Default", "Solid colors"),
+            Triple("light", "Light", "Solid colors"),
+            Triple("green", "Green", "Solid colors"),
+            Triple("blue", "Blue", "Solid colors"),
+            Triple("purple", "Purple", "Solid colors"),
+            Triple("dark_purple", "Dark Purple", "Solid colors"),
+            Triple("sunrise", "Sunrise", "Gradients"),
+            Triple("golden_hour", "Golden Hour", "Gradients"),
+            Triple("sunset", "Sunset", "Gradients"),
+            Triple("blue_hour", "Blue Hour", "Gradients"),
+            Triple("twilight", "Twilight", "Gradients"),
+            Triple("midnight", "Midnight", "Gradients"),
+            Triple("northern_lights", "Northern Lights", "Gradients")
+        )
+        val ids = options.map { it.first }
+        val selectedId = settings.getString("app_icon", "original")
+        val selected = ids.indexOf(selectedId).let { if (it < 0) 0 else it }
+        val aliases = linkedMapOf(
+            "original" to "IconClassic",
+            "retro_web" to "IconRetroWeb",
+            "pixel_paws" to "IconPixelPaws",
+            "cuddle" to "IconCuddle",
+            "flame" to "IconFlame",
+            "minimal" to "IconMinimal",
+            "momo" to "IconMomo",
+            "cool" to "IconCool",
+            "default" to "IconDefault",
+            "light" to "IconLight",
+            "green" to "IconGreen",
+            "blue" to "IconBlue",
+            "purple" to "IconPurple",
+            "dark_purple" to "IconDarkPurple",
+            "sunrise" to "IconSunrise",
+            "golden_hour" to "IconGoldenHour",
+            "sunset" to "IconSunset",
+            "blue_hour" to "IconBlueHour",
+            "twilight" to "IconTwilight",
+            "midnight" to "IconMidnight",
+            "northern_lights" to "IconNorthernLights",
+            "legacy_neon" to "IconNeon"
+        )
+        val primaryTextColor = if (isLightAppearance()) 0xFF171717.toInt() else 0xFFFFFFFF.toInt()
+        val secondaryTextColor = if (isLightAppearance()) 0xFF666666.toInt() else 0xFFAAAAAA.toInt()
+        val list = android.widget.ListView(this).apply {
+            dividerHeight = dp(1)
+            adapter = object : android.widget.BaseAdapter() {
+                override fun getCount(): Int = options.size
+                override fun getItem(position: Int): Any = options[position]
+                override fun getItemId(position: Int): Long = position.toLong()
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                    val option = options[position]
+                    val row = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(16), dp(7), dp(16), dp(7))
+                        minimumHeight = dp(64)
                     }
-                    settings.edit().putString("app_icon", chosen).apply()
-                    dialog.dismiss()
-                    Toast.makeText(this, labels[which] + " icon selected. Your launcher may take a moment to refresh.", Toast.LENGTH_LONG).show()
-                    showCustomizeSettings(customizeReturnToSettings)
-                }.onFailure {
-                    Toast.makeText(this, "Could not change the launcher icon: " + (it.localizedMessage ?: "unknown error"), Toast.LENGTH_LONG).show()
+                    val preview = android.widget.ImageView(this@MainActivity).apply {
+                        val resourceId = resources.getIdentifier(
+                            "ic_app_icon_${option.first}", "drawable", packageName
+                        )
+                        if (resourceId != 0) setImageResource(resourceId)
+                        scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                        contentDescription = "${option.second} app icon preview"
+                    }
+                    row.addView(preview, LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+                        rightMargin = dp(14)
+                    })
+                    val textColumn = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    textColumn.addView(TextView(this@MainActivity).apply {
+                        text = option.second
+                        textSize = 16f
+                        setTextColor(primaryTextColor)
+                    })
+                    textColumn.addView(TextView(this@MainActivity).apply {
+                        text = option.third
+                        textSize = 12f
+                        setTextColor(secondaryTextColor)
+                    })
+                    row.addView(textColumn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    row.addView(android.widget.RadioButton(this@MainActivity).apply {
+                        isChecked = position == selected
+                        isClickable = false
+                        isFocusable = false
+                    })
+                    return row
                 }
             }
+        }
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Choose app icon")
+            .setView(list)
             .setNegativeButton("Cancel", null)
-            .show()
+            .create()
+        list.setOnItemClickListener { _, _, which, _ ->
+            val chosen = ids[which]
+            runCatching {
+                aliases.values.forEach { className ->
+                    val component = android.content.ComponentName(packageName, "$packageName.$className")
+                    packageManager.setComponentEnabledSetting(
+                        component,
+                        android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                        android.content.pm.PackageManager.DONT_KILL_APP
+                    )
+                }
+                val chosenClass = aliases.getValue(chosen)
+                val chosenComponent = android.content.ComponentName(packageName, "$packageName.$chosenClass")
+                packageManager.setComponentEnabledSetting(
+                    chosenComponent,
+                    android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    android.content.pm.PackageManager.DONT_KILL_APP
+                )
+                settings.edit().putString("app_icon", chosen).apply()
+                dialog.dismiss()
+                Toast.makeText(this, options[which].second + " theme selected. Your launcher may take a moment to refresh.", Toast.LENGTH_LONG).show()
+                showCustomizeSettings(customizeReturnToSettings)
+            }.onFailure {
+                Toast.makeText(this, "Could not change the launcher icon: " + (it.localizedMessage ?: "unknown error"), Toast.LENGTH_LONG).show()
+            }
+        }
+        dialog.show()
     }
 
     private fun summarizeCurrentPage() {

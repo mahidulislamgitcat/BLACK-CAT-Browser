@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_theme_original_bg">#FFF2D7</color>
+    <color name="ic_theme_retro_web_bg">#087CCF</color>
+    <color name="ic_theme_pixel_paws_bg">#E6F7EE</color>
+    <color name="ic_theme_cuddle_bg">#F39ABB</color>
+    <color name="ic_theme_minimal_bg">#FFFFFF</color>
+    <color name="ic_theme_momo_bg">#FFF0E2</color>
+    <color name="ic_theme_cool_bg">#08B9E8</color>
+    <color name="ic_theme_default_bg">#35105D</color>
+    <color name="ic_theme_light_bg">#FFF8E9</color>
+    <color name="ic_theme_green_bg">#16B63C</color>
+    <color name="ic_theme_blue_bg">#086AF1</color>
+    <color name="ic_theme_purple_bg">#713CE0</color>
+    <color name="ic_theme_dark_purple_bg">#241044</color>
+</resources>
